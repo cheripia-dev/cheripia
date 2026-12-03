@@ -18,7 +18,7 @@ import { bindThis } from '@/decorators.js';
 import { RoleService } from '@/core/RoleService.js';
 import { IdService } from '@/core/IdService.js';
 import { Packed } from '@/misc/json-schema.js';
-import { emojis } from '@/misc/remote-api-utils.js';
+import { emojis, MAX_REMOTE_API_RESPONSE_SIZE } from '@/misc/remote-api-utils.js';
 
 import { QueryService } from '@/core/QueryService.js';
 import { sqlLikeEscape } from '@/misc/sql-like-escape.js';
@@ -180,8 +180,12 @@ export class FlashService {
 		}
 		const cache_key = 'flash:show:' + flashId + '@' + host;
 		const cache_value = await this.redisForRemoteApis.get(cache_key);
+		const oversizedCache = cache_value !== null && !cache_value.startsWith('__') && cache_value.length > MAX_REMOTE_API_RESPONSE_SIZE;
+		if (oversizedCache) {
+			await this.redisForRemoteApis.del(cache_key).catch(() => {});
+		}
 		let remote_json = null;
-		if (cache_value === null) {
+		if (cache_value === null || oversizedCache) {
 			const url = 'https://' + host + '/api/flash/show';
 			const res = await this.httpRequestService.send(url, {
 				method: 'POST',
@@ -192,6 +196,7 @@ export class FlashService {
 					flashId,
 				}),
 				timeout: 30 * 1000,
+				size: MAX_REMOTE_API_RESPONSE_SIZE,
 			});
 			remote_json = await res.text();
 			const redisPipeline = this.redisForRemoteApis.pipeline();

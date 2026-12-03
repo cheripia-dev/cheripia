@@ -1,7 +1,7 @@
 import { beforeAll, describe, test } from 'vitest';
 import { deepStrictEqual, strictEqual } from 'node:assert';
 import * as Misskey from 'misskey-js';
-import { createAccount, fetchAdmin, type LoginUser, resolveRemoteUser, sleep, waitFor } from './utils.js';
+import { createAccount, fetchAdmin, type LoginUser, resolveRemoteUser, sleep, uploadFile, waitFor } from './utils.js';
 
 const [aAdmin, bAdmin, cAdmin] = await Promise.all([
 	fetchAdmin('a.test'),
@@ -352,5 +352,163 @@ describe('Avatar-Decorations', () => {
 			}
 			strictEqual(errored, true, 'request should have been rejected');
 		});
+	});
+});
+
+/**
+ * リモートアバターデコレーションの URL 検証のフェデレーションテスト
+ *
+ * シナリオ:
+ *  - b.test に「実在画像 / 相対URL / javascript: / 認証情報付きURL」の4件を作成し、1ユーザーに装備
+ *  - a.test からそのユーザーを resolve して取り込ませる
+ *  - 不正な URL は a.test 側で保存・公開されず、正常な1件だけがプロキシ URL で返ることを確認
+ *
+ * NOTE: 既存テストの厳密な件数アサーションに影響しないよう、既存 describe の後に実行する。
+ */
+describe('Avatar-Decorations (remote URL validation)', () => {
+	let dave: LoginUser;
+
+	let validDeco: Misskey.entities.AdminAvatarDecorationsCreateResponse;
+	let relativeDeco: Misskey.entities.AdminAvatarDecorationsCreateResponse;
+	let javascriptDeco: Misskey.entities.AdminAvatarDecorationsCreateResponse;
+	let credentialDeco: Misskey.entities.AdminAvatarDecorationsCreateResponse;
+
+	let remoteUser: Misskey.entities.UserDetailedNotMe;
+
+	beforeAll(async () => {
+		dave = await createAccount('b.test');
+		await sleep();
+
+		// b.test の1ユーザーが4件装備できるよう上限を4に上げる。
+		// policies は全体置換されるため、テスト基盤が設定する rateLimitFactor: 0 を維持する。
+		await bAdmin.client.request('admin/roles/update-default-policies', {
+			policies: {
+				rateLimitFactor: 0 as never,
+				avatarDecorationLimit: 4 as never,
+			},
+		});
+		await sleep();
+
+		// 実在する画像を「正常な URL」として使う
+		const file = await uploadFile('b.test', dave);
+		const validUrl = file.url;
+
+		const namePrefix = `fed-test-remote-url-${Date.now()}`;
+
+		validDeco = await bAdmin.client.request('admin/avatar-decorations/create', {
+			name: `${namePrefix}-valid`,
+			description: '',
+			url: validUrl,
+			roleIdsThatCanBeUsedThisDecoration: [],
+		});
+		await sleep();
+
+		relativeDeco = await bAdmin.client.request('admin/avatar-decorations/create', {
+			name: `${namePrefix}-relative`,
+			description: '',
+			url: '/flush',
+			roleIdsThatCanBeUsedThisDecoration: [],
+		});
+		await sleep();
+
+		javascriptDeco = await bAdmin.client.request('admin/avatar-decorations/create', {
+			name: `${namePrefix}-javascript`,
+			description: '',
+			url: 'javascript:alert(1)',
+			roleIdsThatCanBeUsedThisDecoration: [],
+		});
+		await sleep();
+
+		credentialDeco = await bAdmin.client.request('admin/avatar-decorations/create', {
+			name: `${namePrefix}-credential`,
+			description: '',
+			url: 'https://user:pass@b.test/files/credential.png',
+			roleIdsThatCanBeUsedThisDecoration: [],
+		});
+		await sleep();
+
+		// ローカルのデコレーション一覧キャッシュに4件が反映されるまで待つ
+		// (i/update は同じキャッシュを使って装備可能な ID を絞り込むため)
+		await waitFor(async () => {
+			const list = await dave.client.request('get-avatar-decorations', {});
+			const names = new Set(list.map(d => d.name));
+			return [validDeco, relativeDeco, javascriptDeco, credentialDeco].every(d => names.has(d.name));
+		});
+
+		// 4件すべてを装備する
+		await dave.client.request('i/update', {
+			avatarDecorations: [validDeco, relativeDeco, javascriptDeco, credentialDeco].map(d => ({
+				id: d.id,
+				angle: 0,
+				flipH: false,
+				offsetX: 0,
+				offsetY: 0,
+				opacity: 1,
+				scale: 1,
+			})),
+		});
+		await sleep();
+
+		// b.test 側で4件装備が反映されるまで待ってから resolve する
+		await waitFor(async () => {
+			const user = await dave.client.request('users/show', { userId: dave.id });
+			return user.avatarDecorations.length === 4;
+		});
+
+		// 既存 describe の alice はスコープ外のため、トップレベルで取得済みの a.test admin を
+		// a.test 側の viewer として使う
+		remoteUser = await resolveRemoteUser('b.test', dave.id, aAdmin);
+
+		// 不正 URL が除外され、正常な1件だけが反映されるまで待つ
+		await waitFor(async () => {
+			const user = await aAdmin.client.request('users/show', { userId: remoteUser.id });
+			return user.avatarDecorations.length === 1;
+		}, { timeout: 30_000 });
+	});
+
+	test('不正 URL は連合で除外され、正常な1件だけがプロキシ URL で返る', async () => {
+		const user = await aAdmin.client.request('users/show', { userId: remoteUser.id });
+		strictEqual(user.avatarDecorations.length, 1, JSON.stringify(user.avatarDecorations));
+
+		const [deco] = user.avatarDecorations;
+		const parsed = new URL(deco.url);
+
+		// 媒体プロキシ経由の avatar 用 URL になっている
+		strictEqual(parsed.pathname.endsWith('/proxy/avatar.webp'), true, deco.url);
+		// プロキシされる元 URL が正常なデコレーションの URL と一致する
+		strictEqual(parsed.searchParams.get('url'), validDeco.url, deco.url);
+		strictEqual(parsed.searchParams.get('avatar'), '1', deco.url);
+	});
+
+	test('list-remote に不正 URL が保存されていない', async () => {
+		const list = await aAdmin.client.request('admin/avatar-decorations/list-remote', { host: 'b.test', limit: 100 });
+
+		const valid = list.find(d => d.name === validDeco.name);
+		strictEqual(valid !== undefined, true, `expected valid decoration, got ${JSON.stringify(list)}`);
+		if (valid == null) return;
+		strictEqual(valid.url.length > 0, true, JSON.stringify(valid));
+
+		// 不正な URL の3件は a.test に取り込まれていない
+		strictEqual(list.find(d => d.name === relativeDeco.name), undefined, JSON.stringify(list));
+		strictEqual(list.find(d => d.name === javascriptDeco.name), undefined, JSON.stringify(list));
+		strictEqual(list.find(d => d.name === credentialDeco.name), undefined, JSON.stringify(list));
+	});
+
+	test('copy が正常な rawUrl 経由で動作する', async () => {
+		const list = await aAdmin.client.request('admin/avatar-decorations/list-remote', { host: 'b.test', limit: 100 });
+		const remoteDeco = list.find(d => d.name === validDeco.name);
+		strictEqual(remoteDeco !== undefined, true, `precondition: valid decoration must be present, got ${JSON.stringify(list)}`);
+		if (remoteDeco == null) return;
+
+		// 正常な rawUrl 経由で取り込めるので copy が成功する
+		const copied = await aAdmin.client.request('admin/avatar-decorations/copy', { decorationId: remoteDeco.id });
+
+		const localList = await aAdmin.client.request('admin/avatar-decorations/list', { limit: 100 });
+		const found = localList.find(d => d.id === copied.id);
+		strictEqual(found !== undefined, true, `copied decoration must exist locally, got ${JSON.stringify(localList)}`);
+		if (found == null) return;
+
+		// b.test の URL をそのまま保存せず、a.test にアップロードしたファイルの URL になる
+		strictEqual(found.url.startsWith('https://a.test/files/'), true, found.url);
 	});
 });

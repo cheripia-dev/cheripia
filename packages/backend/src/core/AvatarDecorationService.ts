@@ -16,7 +16,43 @@ import type { GlobalEvents } from '@/core/GlobalEventService.js';
 import { ModerationLogService } from '@/core/ModerationLogService.js';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
 import { appendQuery, query } from '@/misc/prelude/url.js';
+import { checkHttps } from '@/misc/check-https.js';
 import type { Config } from '@/config.js';
+
+export const MAX_REMOTE_API_RESPONSE_SIZE = 4 * 1024 * 1024;
+export const MAX_USER_REMOTE_DECORATIONS = 20;
+export const MAX_REMOTE_DECORATIONS_CATALOG = 1000;
+export const MAX_DECORATION_NAME_LENGTH = 256;
+export const MAX_DECORATION_DESCRIPTION_LENGTH = 2048;
+const MAX_REMOTE_DECORATION_URL_LENGTH = 1024;
+
+function isValidRemoteDecorationUrl(url: unknown): url is string {
+	if (typeof url !== 'string' || url.length < 1 || url.length > MAX_REMOTE_DECORATION_URL_LENGTH) {
+		return false;
+	}
+	if (!checkHttps(url)) return false;
+	if (url.includes('\u0000')) return false;
+	try {
+		const parsed = new URL(url);
+		const isAllowedProtocol = parsed.protocol === 'https:' || (parsed.protocol === 'http:' && process.env.NODE_ENV !== 'production');
+		return isAllowedProtocol && parsed.hostname !== '' && parsed.username === '' && parsed.password === '';
+	} catch {
+		return false;
+	}
+}
+
+function isSafeLegacyProxyUrl(url: string): boolean {
+	if (isValidRemoteDecorationUrl(url)) return true;
+	let normalized: URL;
+	try {
+		normalized = new URL(url, 'https://decoration.invalid');
+	} catch {
+		return false;
+	}
+	if (normalized.origin !== 'https://decoration.invalid') return false;
+	if (/%2e|%2f|%5c|\\/i.test(normalized.pathname)) return false;
+	return normalized.pathname.startsWith('/proxy/');
+}
 
 // TODO:
 // 1. checkDuplicateする => done
@@ -138,7 +174,10 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 	@bindThis
 	public getPublicUrl(decoration: Pick<MiAvatarDecoration, 'url' | 'rawUrl' | 'host'>): string {
 		if (decoration.host == null) return decoration.url;
-		if (!decoration.rawUrl) return decoration.url;
+		if (!decoration.rawUrl) {
+			return isSafeLegacyProxyUrl(decoration.url) ? decoration.url : '';
+		}
+		if (!isValidRemoteDecorationUrl(decoration.rawUrl)) return '';
 		return this.getProxiedUrl(decoration.rawUrl, 'avatar');
 	}
 
@@ -156,12 +195,13 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ 'username': user.username }),
+			size: MAX_REMOTE_API_RESPONSE_SIZE,
 		});
 
 		const userData: any = await res.json();
-		const userAvatarDecorations = userData.avatarDecorations ?? undefined;
+		const userAvatarDecorations = Array.isArray(userData?.avatarDecorations) ? userData.avatarDecorations.slice(0, MAX_USER_REMOTE_DECORATIONS) : [];
 
-		if (!userAvatarDecorations || userAvatarDecorations.length === 0) {
+		if (userAvatarDecorations.length === 0) {
 			const updates = {} as Partial<MiUser>;
 			updates.avatarDecorations = [];
 
@@ -178,25 +218,35 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({}),
+			size: MAX_REMOTE_API_RESPONSE_SIZE,
 		});
 
-		const allDecorations: any = await allRes.json();
+		const allDecorationsRaw: unknown = await allRes.json();
+		const allDecorationsMap = new Map<string, { name?: unknown; description?: unknown }>();
+		if (Array.isArray(allDecorationsRaw)) {
+			const max = Math.min(allDecorationsRaw.length, MAX_REMOTE_DECORATIONS_CATALOG);
+			for (let i = 0; i < max; i++) {
+				const decoration = allDecorationsRaw[i];
+				if (typeof decoration === 'object' && decoration !== null && typeof decoration.id === 'string' && decoration.id.length > 0) {
+					allDecorationsMap.set(decoration.id, decoration);
+				}
+			}
+		}
+
 		const updates = {} as Partial<MiUser>;
 		updates.avatarDecorations = [];
 
 		for (const avatarDecoration of userAvatarDecorations) {
-			let name;
-			let description;
+			if (typeof avatarDecoration !== 'object' || avatarDecoration === null) continue;
 			const avatarDecorationId = avatarDecoration.id;
+			if (typeof avatarDecorationId !== 'string' || avatarDecorationId.length === 0 || avatarDecorationId.length > 32) continue;
+			if (!isValidRemoteDecorationUrl(avatarDecoration.url)) continue;
 
-			for (const decoration of allDecorations) {
-				// eslint-disable-next-line eqeqeq
-				if (decoration.id == avatarDecorationId) {
-					name = decoration.name;
-					description = decoration.description;
-					break;
-				}
-			}
+			const catalogEntry = allDecorationsMap.get(avatarDecorationId);
+			// name/description は NOT NULL カラムのため、カタログ欠落時は空文字にする。
+			// NUL は PostgreSQL の text/varchar に保存できないため除去する。
+			const name = (typeof catalogEntry?.name === 'string' ? catalogEntry.name : '').replaceAll('\u0000', '').slice(0, MAX_DECORATION_NAME_LENGTH);
+			const description = (typeof catalogEntry?.description === 'string' ? catalogEntry.description : '').replaceAll('\u0000', '').slice(0, MAX_DECORATION_DESCRIPTION_LENGTH);
 
 			const existingDecoration = await this.avatarDecorationsRepository.findOneBy({
 				host: userHost,
@@ -308,12 +358,16 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({}),
+				size: MAX_REMOTE_API_RESPONSE_SIZE,
 			});
 
-			const allDecorations: any = await res.json();
-			const remoteDecoration = allDecorations.find((d: any) => d.id === decoration.remoteId);
+			const allDecorations: unknown = await res.json();
+			if (!Array.isArray(allDecorations)) return null;
+			const remoteDecoration = allDecorations
+				.slice(0, MAX_REMOTE_DECORATIONS_CATALOG)
+				.find((d: any) => typeof d === 'object' && d !== null && d.id === decoration.remoteId);
 
-			if (remoteDecoration?.url) {
+			if (isValidRemoteDecorationUrl(remoteDecoration?.url)) {
 				return remoteDecoration.url;
 			}
 		} catch (e) {
@@ -324,13 +378,14 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 
 	@bindThis
 	public async getRawUrl(decoration: MiAvatarDecoration): Promise<string | null> {
-		if (decoration.rawUrl) return decoration.rawUrl;
+		if (decoration.rawUrl && isValidRemoteDecorationUrl(decoration.rawUrl)) return decoration.rawUrl;
 
 		const remoteUrl = await this.fetchRemoteDecorations(decoration.id);
-		if (remoteUrl) {
+		if (isValidRemoteDecorationUrl(remoteUrl)) {
 			await this.update(decoration.id, { rawUrl: remoteUrl });
+			return remoteUrl;
 		}
-		return remoteUrl;
+		return null;
 	}
 
 	@bindThis

@@ -4638,6 +4638,7 @@ export type components = {
             /** @enum {string} */
             twoFactorBackupCodesStock: 'full' | 'partial' | 'none';
             hideOnlineStatus: boolean;
+            includeChannelPostsInTimeline: boolean;
             hasUnreadSpecifiedNotes: boolean;
             hasUnreadMentions: boolean;
             hasUnreadAnnouncement: boolean;
@@ -5040,7 +5041,6 @@ export type components = {
                 name: string;
                 color: string;
                 isSensitive: boolean;
-                allowRenoteToExternal: boolean;
                 userId: string | null;
             } | null;
             localOnly?: boolean;
@@ -5106,7 +5106,6 @@ export type components = {
                 name: string;
                 color: string;
                 isSensitive: boolean;
-                allowRenoteToExternal: boolean;
                 userId: string | null;
             } | null;
             localOnly: boolean;
@@ -5610,7 +5609,6 @@ export type components = {
             usersCount: number;
             notesCount: number;
             isSensitive: boolean;
-            allowRenoteToExternal: boolean;
             isFollowing?: boolean;
             isFavorited?: boolean;
             isMuting?: boolean;
@@ -9256,10 +9254,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    'application/json': {
-                        /** Format: id */
-                        id: string;
-                    };
+                    'application/json': components['schemas']['EmojiDetailed'];
                 };
             };
             /** @description Client error */
@@ -9922,10 +9917,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    'application/json': {
-                        /** Format: id */
-                        id: string;
-                    };
+                    'application/json': components['schemas']['EmojiDetailed'];
                 };
             };
             /** @description Client error */
@@ -16700,6 +16692,11 @@ export interface operations {
             content: {
                 'application/json': {
                     gameMode: string;
+                    /**
+                     * @default all
+                     * @enum {string}
+                     */
+                    scope?: 'all' | 'following';
                 };
             };
         };
@@ -16852,7 +16849,6 @@ export interface operations {
                     iconId?: string | null;
                     color?: string;
                     isSensitive?: boolean | null;
-                    allowRenoteToExternal?: boolean | null;
                     username: string;
                 };
             };
@@ -17857,7 +17853,6 @@ export interface operations {
                     pinnedNoteIds?: string[];
                     color?: string;
                     isSensitive?: boolean | null;
-                    allowRenoteToExternal?: boolean | null;
                 };
             };
         };
@@ -27080,7 +27075,6 @@ export interface operations {
                 };
                 content: {
                     'application/json': {
-                        qr: string;
                         url: string;
                         secret: string;
                         label: string;
@@ -30405,6 +30399,7 @@ export interface operations {
                     followersVisibility?: 'public' | 'followers' | 'private';
                     /** @enum {string} */
                     chatScope?: 'everyone' | 'followers' | 'following' | 'mutual' | 'none';
+                    includeChannelPostsInTimeline?: boolean;
                     /** Format: misskey:id */
                     pinnedPageId?: string | null;
                     mutedWords?: (string[] | string)[];
@@ -41374,6 +41369,8 @@ export interface operations {
                 }) & {
                     /** @description The local host is represented with `null`. */
                     host?: string | null;
+                    /** @default true */
+                    detail?: boolean;
                 };
             };
         };
@@ -41384,7 +41381,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    'application/json': components['schemas']['UserDetailed'] | components['schemas']['UserDetailed'][];
+                    'application/json': components['schemas']['UserLite'] | components['schemas']['UserDetailed'] | components['schemas']['UserLite'][] | components['schemas']['UserDetailed'][];
                 };
             };
             /** @description Client error */

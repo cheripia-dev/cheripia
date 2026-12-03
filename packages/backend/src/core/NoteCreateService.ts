@@ -372,19 +372,6 @@ export class NoteCreateService implements OnApplicationShutdown {
 				// specified / direct noteはreject
 				throw new IdentifiableError('48d7a997-da5c-4716-b3c3-92db3f37bf7d', 'Renote target visibility');
 			}
-
-			if (renote.channelId && renote.channelId !== data.channelId) {
-				// チャンネルのノートに対しリノート要求がきたとき、チャンネル外へのリノート可否をチェック
-				// リノートのユースケースのうち、チャンネル内→チャンネル外は少数だと考えられるため、JOINはせず必要な時に都度取得する
-				const renoteChannel = await this.channelsRepository.findOneBy({ id: renote.channelId });
-				if (renoteChannel == null) {
-					// リノートしたいノートが書き込まれているチャンネルが無い
-					throw new IdentifiableError('b060f9a6-8909-4080-9e0b-94d9fa6f6a77', 'No such channel');
-				} else if (!renoteChannel.allowRenoteToExternal) {
-					// リノート作成のリクエストだが、対象チャンネルがリノート禁止だった場合
-					throw new IdentifiableError('7e435f4a-780d-4cfc-a15a-42519bd6fb67', 'Channel does not allow renote to external');
-				}
-			}
 		}
 
 		let reply: MiNote | null = null;
@@ -944,8 +931,13 @@ export class NoteCreateService implements OnApplicationShutdown {
 
 					if (!isThreadMuted) {
 						nm.push(data.reply.userId, 'reply');
-						this.globalEventService.publishMainStream(data.reply.userId, 'reply', noteObj);
-						this.webhookService.enqueueUserWebhook(data.reply.userId, 'reply', { note: noteObj });
+
+						// noteObj は skipHide で pack されているため、受信者向けに pack し直す
+						const packedForReplyUser = await this.noteEntityService.pack(note, { id: data.reply.userId }, { detail: true });
+						if (!packedForReplyUser.isHidden) {
+							this.globalEventService.publishMainStream(data.reply.userId, 'reply', packedForReplyUser);
+							this.webhookService.enqueueUserWebhook(data.reply.userId, 'reply', { note: packedForReplyUser });
+						}
 					}
 				}
 			}
@@ -961,8 +953,12 @@ export class NoteCreateService implements OnApplicationShutdown {
 
 				// Publish event
 				if ((user.id !== data.renote.userId) && data.renote.userHost === null) {
-					this.globalEventService.publishMainStream(data.renote.userId, 'renote', noteObj);
-					this.webhookService.enqueueUserWebhook(data.renote.userId, 'renote', { note: noteObj });
+					// noteObj は skipHide で pack されているため、受信者向けに pack し直す
+					const packedForRenoteUser = await this.noteEntityService.pack(note, { id: data.renote.userId }, { detail: true });
+					if (!packedForRenoteUser.isHidden) {
+						this.globalEventService.publishMainStream(data.renote.userId, 'renote', packedForRenoteUser);
+						this.webhookService.enqueueUserWebhook(data.renote.userId, 'renote', { note: packedForRenoteUser });
+					}
 				}
 			}
 
@@ -1212,6 +1208,40 @@ export class NoteCreateService implements OnApplicationShutdown {
 					this.fanoutTimelineService.push(`homeTimelineWithFiles:${channelFollowing.followerId}`, note.id, this.meta.perUserHomeTimelineCacheMax / 2, r);
 				}
 			}
+
+			// cheripia: フォローしているユーザーのチャンネル投稿を、設定を有効にしたフォロワーのHTLにもプッシュする
+			// （投稿者がチャンネルアカウントの場合は上でプッシュ済みなのでスキップ）
+			if (note.channel.actorId !== user.id) {
+				const recipients = await this.followingsRepository.createQueryBuilder('following')
+					.innerJoin('user_profile', 'followerprofile', 'followerprofile."userId" = following."followerId"')
+					.where('following."followeeId" = :followeeId', { followeeId: user.id })
+					.andWhere('following."followerHost" IS NULL')
+					.andWhere('following."isFollowerHibernated" = :isFollowerHibernated', { isFollowerHibernated: false })
+					.andWhere('followerprofile."includeChannelPostsInTimeline" = :includeChannelPostsInTimeline', { includeChannelPostsInTimeline: true })
+					.select('following."followerId"', 'followerId')
+					.addSelect('following."withReplies"', 'withReplies')
+					.getRawMany<{ followerId: string, withReplies: boolean }>();
+
+				// cheripia: 通常ファンアウト（isReply チェック）と同様、返信の表示を切っているフォロワーには返信をプッシュしない
+				const recipientIds = new Set<string>(recipients
+					.filter(x => !isReply(note, x.followerId) || x.withReplies)
+					.map(x => x.followerId));
+
+				// cheripia: 投稿者自身のチャンネル投稿は設定に関係なく自分のHTLにプッシュする
+				if (user.host === null) recipientIds.add(user.id);
+
+				const alreadyPushedIds = new Set<string>(channelFollowings.map(x => x.followerId));
+
+				for (const followerId of recipientIds) {
+					if (alreadyPushedIds.has(followerId)) continue;
+
+					this.fanoutTimelineService.push(`homeTimeline:${followerId}`, note.id, this.meta.perUserHomeTimelineCacheMax, r);
+					if (note.fileIds.length > 0) {
+						this.fanoutTimelineService.push(`homeTimelineWithFiles:${followerId}`, note.id, this.meta.perUserHomeTimelineCacheMax / 2, r);
+					}
+				}
+			}
+
 			this.fanoutTimelineService.push(`channelTimeline:${note.channelId}`, note.id, this.config.perChannelMaxNoteCacheCount, r);
 
 			this.fanoutTimelineService.push(`userTimelineWithChannel:${user.id}`, note.id, note.userHost == null ? this.meta.perLocalUserUserTimelineCacheMax : this.meta.perRemoteUserUserTimelineCacheMax, r);

@@ -16,6 +16,7 @@ import { toArray, toSingle, unique } from '@/misc/prelude/array.js';
 import type { MiEmoji } from '@/models/Emoji.js';
 import type { MiDriveFile } from '@/models/DriveFile.js';
 import { NoteCreateService } from '@/core/NoteCreateService.js';
+import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import type Logger from '@/logger.js';
 import { IdService } from '@/core/IdService.js';
 import { PollService } from '@/core/PollService.js';
@@ -84,6 +85,7 @@ export class ApNoteService {
 		private apEventService: ApEventService,
 		private pollService: PollService,
 		private noteCreateService: NoteCreateService,
+		private noteEntityService: NoteEntityService,
 		private noteUpdateService: NoteUpdateService,
 		private apDbResolverService: ApDbResolverService,
 		private apLoggerService: ApLoggerService,
@@ -138,7 +140,7 @@ export class ApNoteService {
 	 * Noteを作成します。
 	 */
 	@bindThis
-	public async createNote(value: string | IObject, actor?: MiRemoteUser, resolver?: Resolver, silent = false): Promise<MiNote | null> {
+	public async createNote(value: string | IObject, actor?: MiRemoteUser, resolver?: Resolver, silent = false, throwErrorOnQuoteForbidden = false): Promise<MiNote | null> {
 		// eslint-disable-next-line no-param-reassign
 		if (resolver == null) resolver = await this.apResolverService.createResolver();
 
@@ -202,7 +204,7 @@ export class ApNoteService {
 		} else if (typeof note._misskey_content !== 'undefined') {
 			text = note._misskey_content;
 		} else if (typeof note.content === 'string') {
-			text = this.apMfmService.htmlToMfm(note.content, note.tag);
+			text = this.apMfmService.htmlToMfm(note.content, { tag: note.tag, hasQuote: !!(note._misskey_quote ?? note.quoteUrl) });
 		}
 
 		const poll = await this.apQuestionService.extractPollFromQuestion(note, resolver).catch(() => undefined);
@@ -235,7 +237,11 @@ export class ApNoteService {
 		if (visibility === 'specified' && visibleUsers.length === 0) {
 			if (typeof value === 'string') {	// 入力がstringならばresolverでGETが発生している
 				// こちらから匿名GET出来たものならばpublic
-				visibility = 'public';
+				// createResolver(resolvedBy)で特定のユーザーとしてSigned Getした場合は
+				// フォロワー限定等が取得できた可能性があるのでpublicにしない
+				if (resolver.getResolvedBy() == null) {
+					visibility = 'public';
+				}
 			}
 		}
 		let channel = null as MiChannel | null;
@@ -269,10 +275,18 @@ export class ApNoteService {
 		// リプライ
 		const reply: MiNote | null = note.inReplyTo
 			? await this.resolveNote(note.inReplyTo, { resolver })
-				.then(x => {
+				.then(async x => {
 					if (x == null) {
 						this.logger.warn('Specified inReplyTo, but not found');
 						throw new Error('inReplyTo not found');
+					}
+
+					// ローカルのリプライ先(および投票先)をactorが閲覧できない場合は存在しないものとして扱う
+					// (localOnlyのノートはリモートユーザーからは参照できない)
+					// リモートのノートの公開範囲は配送元サーバーが判断するため、ここではチェックしない
+					if (x.userHost === null && (x.localOnly || !(await this.noteEntityService.isVisibleForMe(x, actor.id)))) {
+						this.logger.warn('Specified inReplyTo, but not visible to the actor');
+						throw new StatusError('inReplyTo not found', 404, 'inReplyTo not found');
 					}
 
 					return x;
@@ -289,16 +303,18 @@ export class ApNoteService {
 		if (note._misskey_quote ?? note.quoteUrl) {
 			const tryResolveNote = async (uri: string): Promise<
 				| { status: 'ok'; res: MiNote }
-				| { status: 'permerror' | 'temperror' }
+				| { status: 'permerror' | 'temperror', error?: Error }
 			> => {
 				if (!/^https?:/.test(uri)) return { status: 'permerror' };
 				try {
-					const res = await this.resolveNote(uri);
+					const res = await this.resolveNote(uri, { resolver });
 					if (res == null) return { status: 'permerror' };
+					if (res.userHost === null && res.localOnly) return { status: 'permerror' };
 					return { status: 'ok', res };
 				} catch (e) {
 					return {
 						status: (e instanceof StatusError && !e.isRetryable) ? 'permerror' : 'temperror',
+						error: (e instanceof Error || e instanceof StatusError) ? e : undefined,
 					};
 				}
 			};
@@ -308,6 +324,13 @@ export class ApNoteService {
 
 			quote = results.filter((x): x is { status: 'ok', res: MiNote } => x.status === 'ok').map(x => x.res).at(0);
 			if (!quote) {
+				if (throwErrorOnQuoteForbidden) {
+					// 404はquoteが取得できないだけでノート全体を捨てる理由にならないため対象外
+					const forbiddenQuote = results.find(x => (x.status === 'permerror' || x.status === 'temperror') && x.error instanceof StatusError && [401, 403].includes(x.error.statusCode));
+					if (forbiddenQuote != null && forbiddenQuote.status !== 'ok' && forbiddenQuote.error) {
+						throw forbiddenQuote.error;
+					}
+				}
 				if (results.some(x => x.status === 'temperror')) {
 					throw new Error('quote resolve failed');
 				}
@@ -431,7 +454,7 @@ export class ApNoteService {
 		} else if (typeof note._misskey_content !== 'undefined') {
 			text = note._misskey_content;
 		} else if (typeof note.content === 'string') {
-			text = this.apMfmService.htmlToMfm(note.content, note.tag);
+			text = this.apMfmService.htmlToMfm(note.content, { tag: note.tag, hasQuote: !!(note._misskey_quote ?? note.quoteUrl) });
 		}
 
 		const apHashtags = extractApHashtags(note.tag);
@@ -516,7 +539,10 @@ export class ApNoteService {
 		// eslint-disable-next-line no-param-reassign
 		host = this.utilityService.toPuny(host);
 
-		const eomjiTags = toArray(tags).filter(isEmoji);
+		const eomjiTags = toArray(tags).filter(isEmoji).filter(tag => {
+			const url = toSingle(tag.icon)?.url;
+			return typeof url === 'string' && checkHttps(url);
+		});
 
 		const existingEmojis = await this.emojisRepository.findBy({
 			host,

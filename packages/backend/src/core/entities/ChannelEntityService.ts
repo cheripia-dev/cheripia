@@ -139,7 +139,6 @@ export class ChannelEntityService {
 			usersCount: channel.usersCount,
 			notesCount: channel.notesCount,
 			isSensitive: channel.isSensitive,
-			allowRenoteToExternal: channel.allowRenoteToExternal,
 			host: channel.host, //ローカルユーザーはnullリモートユーザーはstring
 			actorId: channel.actorId ?? undefined, //マイグレすると無い事がある
 
@@ -248,6 +247,7 @@ export class ChannelEntityService {
 		try {
 			return await this.driveService.reuploadFile({
 				originalUrl: file.url,
+				originalDriveFile: file,
 				user: { id: actorId, host: null },
 			});
 		} catch {

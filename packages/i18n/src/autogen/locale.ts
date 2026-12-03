@@ -2069,6 +2069,10 @@ export interface Locale extends ILocale {
      */
     "hasChildFilesOrFolders": string;
     /**
+     * このフォルダは既定アップロード先に指定されています。削除すると、既定アップロード先は解除され、ファイルはルートにアップロードされます。
+     */
+    "uploadFolderDeletionConfirm": string;
+    /**
      * URLをコピー
      */
     "copyUrl": string;
@@ -4823,6 +4827,10 @@ export interface Locale extends ILocale {
      */
     "cannotUploadBecauseUnallowedFileType": string;
     /**
+     * アップロード先のフォルダが見つかりません。既定アップロード先の設定を確認してください。
+     */
+    "cannotUploadBecauseNoSuchFolder": string;
+    /**
      * ベータ
      */
     "beta": string;
@@ -7306,6 +7314,14 @@ export interface Locale extends ILocale {
          * 柔らかい転換アニメーション
          */
         "smoothTransitionAnimations": string;
+        /**
+         * URLプレビューの埋め込みプレイヤーを自動再生
+         */
+        "autoplayEmbededPlayerOfUrlPreview": string;
+        /**
+         * URLプレビューを自動展開
+         */
+        "expandUrlPreviewAutomatically": string;
         "_chat": {
             /**
              * 送信者の名前を表示
@@ -10728,10 +10744,6 @@ export interface Locale extends ILocale {
          * 名前のみ
          */
         "nameOnly": string;
-        /**
-         * チャンネル外へのリノートと引用リノートを許可する
-         */
-        "allowRenoteToExternal": string;
     };
     "_menuDisplay": {
         /**
@@ -12610,6 +12622,14 @@ export interface Locale extends ILocale {
          * バブル
          */
         "bubble": string;
+        /**
+         * フォローしているユーザーのチャンネル投稿をホームタイムラインに含める
+         */
+        "includeChannelPostsInTimeline": string;
+        /**
+         * この設定を有効にすると、フォローしているユーザーがチャンネルに投稿したノートが、そのチャンネルをフォローしていなくてもホームタイムラインに流れるようになります。自分のチャンネル投稿はこの設定に関係なくホームタイムラインに流れます。
+         */
+        "includeChannelPostsInTimelineDescription": string;
     };
     "_play": {
         /**

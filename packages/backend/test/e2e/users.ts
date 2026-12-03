@@ -136,6 +136,7 @@ describe('ユーザー', () => {
 			isDeleted: user.isDeleted,
 			twoFactorBackupCodesStock: user.twoFactorBackupCodesStock,
 			hideOnlineStatus: user.hideOnlineStatus,
+			includeChannelPostsInTimeline: user.includeChannelPostsInTimeline,
 			hasUnreadSpecifiedNotes: user.hasUnreadSpecifiedNotes,
 			hasUnreadMentions: user.hasUnreadMentions,
 			hasUnreadAnnouncement: user.hasUnreadAnnouncement,
@@ -710,6 +711,21 @@ describe('ユーザー', () => {
 			await successfulApiCall({ endpoint: 'users/show', parameters: { userId: bob.id }, user: alice }),
 			await successfulApiCall({ endpoint: 'users/show', parameters: { userId: alice.id }, user: alice }),
 			await successfulApiCall({ endpoint: 'users/show', parameters: { userId: carol.id }, user: alice }),
+		];
+		assert.deepStrictEqual(response, expected);
+	});
+	test('をID指定で取得することができ、UserLiteが返る', async () => {
+		const response = await successfulApiCall({ endpoint: 'users/show', parameters: { userId: bob.id, detail: false }, user: alice });
+		const expected = userLite(await show(bob.id, alice));
+		assert.deepStrictEqual(response, expected);
+	});
+	test('をID指定のリスト形式で取得することができ、UserLiteが返る', async () => {
+		const parameters = { userIds: [bob.id, alice.id, carol.id], detail: false };
+		const response = await successfulApiCall({ endpoint: 'users/show', parameters, user: alice });
+		const expected = [
+			userLite(await show(bob.id, alice)),
+			userLite(await show(alice.id, alice)),
+			userLite(await show(carol.id, alice)),
 		];
 		assert.deepStrictEqual(response, expected);
 	});

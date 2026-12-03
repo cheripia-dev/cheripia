@@ -15,7 +15,7 @@ import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
 import type { Config } from '@/config.js';
 import { awaitAll } from '@/misc/prelude/await-all.js';
-import { emojis, fetch_remote_api, fetch_remote_user_id } from '@/misc/remote-api-utils.js';
+import { emojisMany, fetch_remote_api, fetch_remote_user_id, MAX_REMOTE_API_RESPONSE_SIZE } from '@/misc/remote-api-utils.js';
 import { bindThis } from '@/decorators.js';
 
 export const meta = {
@@ -95,7 +95,9 @@ export default class extends Endpoint<typeof meta, typeof paramDef> {
 	) {
 		const cache_key = 'flash:user:' + user.id + '-' + sinceId + '-' + untilId;
 		const cache_value = await this.redisForRemoteApis.get(cache_key);
-		if (cache_value !== null) {
+		if (cache_value !== null && !cache_value.startsWith('__') && cache_value.length > MAX_REMOTE_API_RESPONSE_SIZE) {
+			await this.redisForRemoteApis.del(cache_key).catch(() => {});
+		} else if (cache_value !== null) {
 		//ステータス格納
 			if (cache_value.startsWith('__')) {
 				if (cache_value === '__SKIP_FETCH') return [];
@@ -113,8 +115,18 @@ export default class extends Endpoint<typeof meta, typeof paramDef> {
 		}
 		const remote_json = await fetch_remote_api(this.config, this.httpRequestService, user.host, '/api/users/flashs', { userId: remote_user_id, limit, sinceId, untilId });
 		const json = JSON.parse(remote_json);
+		const remoteFlashs = (Array.isArray(json) ? json.slice(0, limit) : [])
+			.filter(item => typeof item === 'object' && item !== null);
+		const resolvedEmojis = await emojisMany(
+			this.config,
+			this.httpRequestService,
+			this.redisForRemoteApis,
+			user.host,
+			remoteFlashs.map(remote => remote.summary),
+		);
 		const flashs = [];
-		for (const remote of json) {
+		for (let i = 0; i < remoteFlashs.length; i++) {
+			const remote = remoteFlashs[i];
 			const flash = await awaitAll({
 				id: remote.id + '@' + user.host,
 				createdAt: remote.createdAt ? new Date(remote.createdAt).toISOString() : new Date(0).toISOString(),
@@ -127,7 +139,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> {
 				favoritedCount: remote.favoritedCount,
 				visibility: remote.visibility ?? false,
 				likedCount: remote.likedCount ?? 0,
-				emojis: remote.summary ? emojis(this.config, this.httpRequestService, this.redisForRemoteApis, user.host, remote.summary) : {},
+				emojis: resolvedEmojis[i],
 			});
 			flashs.push(flash);
 		}

@@ -44,7 +44,7 @@ if [[ "${CLEAN}" == "1" ]]; then
     shopt -s nullglob
     CONFIG_FILES=(
         "${SCRIPT_DIR}/.config/"*.test.conf
-        "${SCRIPT_DIR}/.config/"*.test.config.json
+        "${SCRIPT_DIR}/.config/"*.test.default.yml
         "${SCRIPT_DIR}/.config/docker.env"
     )
     shopt -u nullglob
@@ -96,7 +96,7 @@ FROM node:\${NODE_VERSION}-bookworm
 RUN apt-get update \\
     && apt-get install -y --no-install-recommends ffmpeg \\
     && rm -rf /var/lib/apt/lists/*
-RUN corepack enable
+RUN npm install -g pnpm
 WORKDIR /misskey
 EOF
 
