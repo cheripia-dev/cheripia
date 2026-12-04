@@ -100,7 +100,6 @@
 		"@storybook/vue3-vite": "10.6.7",
 		"@tabler/icons-webfont": "3.35.0",
 		"@testing-library/vue": "8.1.0",
-		"@types/autosize": "^4.0.1",
 		"@types/canvas-confetti": "1.9.0",
 		"@types/estree": "1.0.10",
 		"@types/insert-text-at-cursor": "0.3.2",
