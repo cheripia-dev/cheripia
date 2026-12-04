@@ -21,7 +21,7 @@ import { IdService } from '@/core/IdService.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
 import type { MiUser } from '@/models/User.js';
 import { Packed } from '@/misc/json-schema.js';
-import { emojis } from '@/misc/remote-api-utils.js';
+import { emojis, MAX_REMOTE_API_RESPONSE_SIZE } from '@/misc/remote-api-utils.js';
 import { trackPromise } from '@/misc/promise-tracker.js';
 import { AdvancedSearchService } from './AdvancedSearchService.js';
 import { ApRendererService } from './activitypub/ApRendererService.js';
@@ -394,8 +394,12 @@ export class ClipService {
 		}
 		const cache_key = 'clip:show:' + clipId + '@' + host;
 		const cache_value = await this.redisForRemoteApis.get(cache_key);
+		const oversizedCache = cache_value !== null && !cache_value.startsWith('__') && cache_value.length > MAX_REMOTE_API_RESPONSE_SIZE;
+		if (oversizedCache) {
+			await this.redisForRemoteApis.del(cache_key).catch(() => {});
+		}
 		let remote_json = null;
-		if (cache_value === null) {
+		if (cache_value === null || oversizedCache) {
 			const url = 'https://' + host + '/api/clips/show';
 			const res = await this.httpRequestService.send(url, {
 				method: 'POST',
@@ -406,6 +410,7 @@ export class ClipService {
 					clipId,
 				}),
 				timeout: 30 * 1000,
+				size: MAX_REMOTE_API_RESPONSE_SIZE,
 			});
 			remote_json = await res.text();
 			const redisPipeline = this.redisForRemoteApis.pipeline();

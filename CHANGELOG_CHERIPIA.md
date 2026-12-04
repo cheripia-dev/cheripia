@@ -1,3 +1,31 @@
+## 1.14.0
+Cherrypick 4.17.0  
+Misskey 2026.11.1
+
+### Release Date
+2026-12-03
+
+### General
+- Misskey 2026.11.0 のマージ [#33](https://github.com/cheripia-dev/cheripia/pull/33)
+- Misskey 2026.11.1 のマージ [#40](https://github.com/cheripia-dev/cheripia/pull/40)
+- Feat: フォロー中ユーザーのチャンネル投稿をTLに含める設定を追加 [#20](https://github.com/cheripia-dev/cheripia/pull/20)
+- Change: 機能しないチャンネル外リノート許可設定を廃止し常に許可に変更 [#29](https://github.com/cheripia-dev/cheripia/pull/29)
+- Enhance: バブルゲームのランキングに"フォロー中"を追加 [#32](https://github.com/cheripia-dev/cheripia/pull/32)
+
+### Client
+- Fix: 初期設定のリプレイが空になる問題を修正 [#38](https://github.com/cheripia-dev/cheripia/pull/38)
+
+### Server
+- Fix: フォロワー限定投稿の本人リプライ、リノートを解決できるように [#23](https://github.com/cheripia-dev/cheripia/pull/23)
+- Fix: チャンネルのセンシティブフラグが連合しない問題を修正 [#31](https://github.com/cheripia-dev/cheripia/pull/31)
+- Fix: Outbox取得時のAnnounceでローカルのlocalOnlyノートを拒否する [#42](https://github.com/cheripia-dev/cheripia/pull/42)
+- Enhance: 絵文字再アップロード時の drive_file.url 全表スキャンを回避 [#39](https://github.com/cheripia-dev/cheripia/pull/39)
+- Enhance: users/show に detailed を追加し、アバター一覧を UserLite で取得 [#45](https://github.com/cheripia-dev/cheripia/pull/45)
+- Fix: セキュリティに関する修正
+
+### Others
+- Fix: run-local-docker.sh で pnpm を直接インストールするように変更 [#28](https://github.com/cheripia-dev/cheripia/pull/28)
+
 ## 1.13.0
 Cherrypick 4.17.0  
 Misskey 2026.10.1
