@@ -5,13 +5,9 @@
 	"scripts": {
 		"eslint": "eslint './**/*.{js,jsx,ts,tsx}'",
 		"typecheck": "tsc --noEmit",
-		"lint": "pnpm typecheck && pnpm eslint",
-		"biome-lint": "pnpm typecheck && pnpm biome lint",
-		"format": "pnpm biome format",
-		"format:write": "pnpm biome format --write"
+		"lint": "pnpm typecheck && pnpm eslint"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "2.5.15",
 		"@types/node": "26.6.6",
 		"@types/punycode.js": "npm:@types/punycode@2.1.4",
 		"@types/tinycolor2": "1.4.6",

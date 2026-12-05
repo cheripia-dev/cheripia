@@ -152,7 +152,6 @@
 		"xev": "3.0.2"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "2.5.15",
 		"@kitajs/ts-html-plugin": "4.1.4",
 		"@nestjs/testing": "12.5.0",
 		"@sentry/vue": "11.12.0",

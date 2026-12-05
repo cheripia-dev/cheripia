@@ -6,10 +6,7 @@
 		"build": "node build.js",
 		"typecheck": "tsc --noEmit",
 		"eslint": "eslint --quiet src/**/*.ts",
-		"lint": "pnpm typecheck && pnpm eslint",
-		"biome-lint": "pnpm typecheck && pnpm biome lint",
-		"format": "pnpm biome format",
-		"format:write": "pnpm biome format --write"
+		"lint": "pnpm typecheck && pnpm eslint"
 	},
 	"dependencies": {
 		"esbuild": "0.28.2",
@@ -18,7 +15,6 @@
 		"misskey-js": "workspace:*"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "2.5.15",
 		"@typescript-eslint/parser": "8.72.2",
 		"@typescript/lib-webworker": "npm:@types/serviceworker@0.0.209",
 		"eslint-plugin-import": "2.32.0",

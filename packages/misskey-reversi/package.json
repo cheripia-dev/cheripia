@@ -21,13 +21,9 @@
 		"watch": "nodemon -w package.json -e json --exec \"node ./build.js --watch\"",
 		"eslint": "eslint './**/*.{js,jsx,ts,tsx}'",
 		"typecheck": "tsc --noEmit",
-		"lint": "pnpm typecheck && pnpm eslint",
-		"biome-lint": "pnpm typecheck && pnpm biome lint",
-		"format": "pnpm biome format",
-		"format:write": "pnpm biome format --write"
+		"lint": "pnpm typecheck && pnpm eslint"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "2.5.15",
 		"@types/node": "26.6.6",
 		"@typescript-eslint/eslint-plugin": "8.72.2",
 		"@typescript-eslint/parser": "8.72.2",

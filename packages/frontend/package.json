@@ -15,10 +15,7 @@
 		"test:browser": "vitest --run --globals --config vitest.config.browser.ts",
 		"typecheck": "cross-env NODE_OPTIONS=--max-old-space-size=4096 vue-tsc --noEmit",
 		"eslint": "eslint --quiet \"src/**/*.{ts,vue}\"",
-		"lint": "pnpm typecheck && pnpm eslint",
-		"biome-lint": "pnpm typecheck && pnpm biome lint",
-		"format": "pnpm biome format",
-		"format:write": "pnpm biome format --write"
+		"lint": "pnpm typecheck && pnpm eslint"
 	},
 	"dependencies": {
 		"@analytics/google-analytics": "1.1.0",
@@ -77,7 +74,6 @@
 		"wanakana": "5.3.1"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "2.5.15",
 		"@misskey-dev/emoji-assets": "17.0.3",
 		"@misskey-dev/summaly": "5.6.0",
 		"@playwright/test": "1.65.0",
