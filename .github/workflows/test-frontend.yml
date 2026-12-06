@@ -26,8 +26,16 @@ on:
       - .github/misskey/test.yml
 jobs:
   vitest:
-    name: Unit tests (frontend)
+    name: Unit tests (frontend / ${{ matrix.target }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: upstream
+            script: test-and-coverage:unit:upstream
+          - target: cheripia
+            script: test-and-coverage:unit:cheripia
 
     steps:
     - uses: actions/checkout@v7.0.1
@@ -48,12 +56,13 @@ jobs:
     - name: Build
       run: pnpm build
     - name: Test
-      run: pnpm --filter frontend test-and-coverage
+      run: pnpm --filter frontend ${{ matrix.script }}
     - name: Upload Coverage
       uses: codecov/codecov-action@v7
       with:
         token: ${{ secrets.CODECOV_TOKEN }}
         files: ./packages/frontend/coverage/coverage-final.json
+        flags: frontend-unit-${{ matrix.target }}
 
   e2e:
     name: E2E tests (frontend)
