@@ -23,6 +23,29 @@ For testing a specific file, run a following command:
 NODE_VERSION=26.13.1 docker compose run --no-deps --rm tester -- pnpm -F backend test:fed packages/backend/test-federation/test/user.test.ts
 ```
 
+### Running upstream-only tests
+
+`test-federation/test` には upstream 由来の連合テストが配置されている。upstream のみを実行するには:
+
+```sh
+NODE_VERSION=26.13.1 docker compose run --no-deps --rm tester -- pnpm -F backend test:fed:upstream
+```
+
+### Running fork-only (cheripia) tests
+
+`test-federation/test-cheripia` には fork 独自の連合テストが分離されている。fork 独自テストのみを実行するには:
+
+```sh
+NODE_VERSION=26.13.1 docker compose run --no-deps --rm tester -- pnpm -F backend test:fed:cheripia
+```
+
+`test:fed` は upstream (`test/`) と fork 独自 (`test-cheripia/`) の両方を実行する。
+fork 独自テストの個別実行は `test:fed:cheripia` にファイルパスを追加する:
+
+```sh
+NODE_VERSION=26.13.1 docker compose run --no-deps --rm tester -- pnpm -F backend test:fed:cheripia packages/backend/test-federation/test-cheripia/clip.test.ts
+```
+
 ### Stub host (`z.test`)
 
 署名付き配送の差し出しと受信観測を担うスタブホストについては [README.z.test.md](README.z.test.md) を参照。

@@ -29,6 +29,8 @@
 		"test:e2e:opensearch": "pnpm build:e2e && vitest --config vitest.config.e2e.ts --testNamePattern=\"^\\[opensearch\\] \"",
 		"test:e2e:object-storage": "pnpm build:e2e && OBJECT_STORAGE_E2E=true vitest --config vitest.config.e2e.ts --testNamePattern=\"^\\[object-storage\\] \"",
 		"test:fed": "vitest --config vitest.config.fed.ts",
+		"test:fed:upstream": "vitest --config vitest.config.fed-upstream.ts",
+		"test:fed:cheripia": "vitest --config vitest.config.fed-cheripia.ts",
 		"test-and-coverage": "pnpm build:unit && vitest --coverage --config vitest.config.unit.ts",
 		"test-and-coverage:e2e": "pnpm build:e2e && vitest --coverage --config vitest.config.e2e.ts",
 		"test-and-coverage:e2e:opensearch": "pnpm build:e2e && vitest --coverage --config vitest.config.e2e.ts --testNamePattern=\"^\\[opensearch\\] \"",

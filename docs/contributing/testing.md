@@ -44,6 +44,14 @@ pnpm --filter backend test:e2e -- packages/backend/test/e2e/nodeinfo.ts
 ### Running Multiple-server E2E Tests
 See [`/packages/backend/test-federation/README.md`](/packages/backend/test-federation/README.md).
 
+Federation tests are also split into upstream (`test/`) and fork-only (`test-cheripia/`) directories.
+Run both with `pnpm --filter backend test:fed`, or one side only:
+
+```sh
+pnpm --filter backend test:fed:upstream
+pnpm --filter backend test:fed:cheripia
+```
+
 ## Continuous integration
 Misskey uses GitHub Actions for executing automated tests.
 Configuration files are located in [`/.github/workflows`](/.github/workflows).

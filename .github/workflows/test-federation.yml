@@ -20,13 +20,24 @@ on:
 
 jobs:
   test:
-    name: Federation test
+    name: Federation test (${{ matrix.target }})
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        node-version-file:
-          - .node-version
-          - .github/min.node-version
+        include:
+          - node-version-file: .node-version
+            target: upstream
+            script: test:fed:upstream
+          - node-version-file: .node-version
+            target: cheripia
+            script: test:fed:cheripia
+          - node-version-file: .github/min.node-version
+            target: upstream
+            script: test:fed:upstream
+          - node-version-file: .github/min.node-version
+            target: cheripia
+            script: test:fed:cheripia
     steps:
       - uses: actions/checkout@v7
         with:
@@ -68,7 +79,7 @@ jobs:
       - name: Test
         run: |
           cd packages/backend/test-federation
-          docker compose run --no-deps tester
+          docker compose run --no-deps tester pnpm -F backend ${{ matrix.script }}
       - name: Log
         if: always()
         run: |
