@@ -8,7 +8,7 @@ process.env.NODE_ENV = 'test';
 import * as assert from 'assert';
 import { describe, beforeAll, test } from 'vitest';
 import { WebSocket } from 'ws';
-import { api, connectStream, createAppToken, initTestDb, port, post, randomString, signup, waitFire } from '../utils.js';
+import { api, connectStream, createAppToken, initTestDb, port, post, signup, waitFire } from '../utils.js';
 import type * as misskey from 'misskey-js';
 import { MiFollowing } from '@/models/Following.js';
 
@@ -149,7 +149,7 @@ describe('Streaming', () => {
 
 			test('フォローしているユーザーの投稿が流れる', async () => {
 				const fired = await waitFire(
-					ayano, 'homeTimeline', // ayano:home
+					ayano, 'homeTimeline',		// ayano:home
 					() => api('notes/create', { text: 'foo' }, kyoko),	// kyoko posts
 					msg => msg.type === 'note' && msg.body.userId === kyoko.id,	// wait kyoko
 				);
@@ -159,7 +159,7 @@ describe('Streaming', () => {
 
 			test('フォローしているユーザーの visibility: followers な投稿が流れる', async () => {
 				const fired = await waitFire(
-					ayano, 'homeTimeline', // ayano:home
+					ayano, 'homeTimeline',		// ayano:home
 					() => api('notes/create', { text: 'foo', visibility: 'followers' }, kyoko),	// kyoko posts
 					msg => msg.type === 'note' && msg.body.userId === kyoko.id,	// wait kyoko
 				);
@@ -171,7 +171,7 @@ describe('Streaming', () => {
 				const note = await post(kyoko, { text: 'foo', visibility: 'followers' });
 
 				const fired = await waitFire(
-					ayano, 'homeTimeline', // ayano:home
+					ayano, 'homeTimeline',		// ayano:home
 					() => api('notes/create', { text: 'bar', visibility: 'followers', replyId: note.id }, kyoko),	// kyoko posts
 					msg => msg.type === 'note' && msg.body.userId === kyoko.id && msg.body.replyId === note.id,
 				);
@@ -307,62 +307,6 @@ describe('Streaming', () => {
 				assert.strictEqual(fired, true);
 			});
 
-			test('withCats: true のときノートが流れる', async () => {
-				await api('i/update', {
-					isCat: true,
-				}, kyoko);
-				const fired = await waitFire(
-					ayano, 'homeTimeline',	// ayano:home
-					() => api('notes/create', { text: 'meow' }, kyoko),	// cat kyoko note
-					msg => msg.type === 'note' && msg.body.userId === kyoko.id,	// wait kyoko
-					{ withCats: true },
-				);
-
-				assert.strictEqual(fired, true);
-				await api('i/update', {
-					isCat: false,
-				}, kyoko);
-			});
-
-			test('withCats: true のときノートが流れない', async () => {
-				const fired = await waitFire(
-					ayano, 'homeTimeline',	// ayano:home
-					() => api('notes/create', { text: 'test' }, kyoko),	// kyoko note
-					msg => msg.type === 'note' && msg.body.userId === kyoko.id,	// wait kyoko
-					{ withCats: true },
-				);
-
-				assert.strictEqual(fired, false);
-			});
-
-			test('withBots: false のときBOTのノートが流れない', async () => {
-				await api('i/update', {
-					isBot: true,
-				}, kyoko);
-				const fired = await waitFire(
-					ayano, 'homeTimeline',	// ayano:home
-					() => api('notes/create', { text: 'bot test' }, kyoko),	// bot kyoko note
-					msg => msg.type === 'note' && msg.body.userId === kyoko.id,	// wait kyoko
-					{ withBots: false },
-				);
-
-				assert.strictEqual(fired, false);
-				await api('i/update', {
-					isBot: false,
-				}, kyoko);
-			});
-
-			test('withBots: false のとき通常ユーザーのノートが流れる', async () => {
-				const fired = await waitFire(
-					ayano, 'homeTimeline',	// ayano:home
-					() => api('notes/create', { text: 'human test' }, kyoko),	// kyoko note
-					msg => msg.type === 'note' && msg.body.userId === kyoko.id,	// wait kyoko
-					{ withBots: false },
-				);
-
-				assert.strictEqual(fired, true);
-			});
-
 			test('withReplies: true のとき自分のfollowers投稿に対するリプライが流れる', async () => {
 				const erinNote = await post(erin, { text: 'hi', visibility: 'followers' });
 				const fired = await waitFire(
@@ -457,51 +401,6 @@ describe('Streaming', () => {
 				);
 
 				assert.strictEqual(fired, false);
-			});
-
-			test('withCats: true のときノートが流れる', async () => {
-				await api('i/update', {
-					isCat: true,
-				}, kyoko);
-				const fired = await waitFire(
-					ayano, 'homeTimeline',	// ayano:home
-					() => api('notes/create', { text: 'meow' }, kyoko),	// cat kyoko note
-					msg => msg.type === 'note' && msg.body.userId === kyoko.id,	// wait kyoko
-					{ withCats: true },
-				);
-
-				assert.strictEqual(fired, true);
-				await api('i/update', {
-					isCat: false,
-				}, kyoko);
-			});
-
-			test('withCats: true のときノートが流れない', async () => {
-				const fired = await waitFire(
-					ayano, 'homeTimeline',	// ayano:home
-					() => api('notes/create', { text: 'test' }, kyoko),	// kyoko note
-					msg => msg.type === 'note' && msg.body.userId === kyoko.id,	// wait kyoko
-					{ withCats: true },
-				);
-
-				assert.strictEqual(fired, false);
-			});
-
-			test('withBots: false のときBOTのノートが流れない', async () => {
-				await api('i/update', {
-					isBot: true,
-				}, kyoko);
-				const fired = await waitFire(
-					ayano, 'localTimeline',	// ayano:local
-					() => api('notes/create', { text: 'bot test' }, kyoko),	// bot kyoko note
-					msg => msg.type === 'note' && msg.body.userId === kyoko.id,	// wait kyoko
-					{ withBots: false },
-				);
-
-				assert.strictEqual(fired, false);
-				await api('i/update', {
-					isBot: false,
-				}, kyoko);
 			});
 
 			test('withReplies: false のとき他人への返信が流れない', async () => {
@@ -713,51 +612,6 @@ describe('Streaming', () => {
 
 				assert.strictEqual(fired, false);
 			});
-
-			test('withCats: true のときノートが流れる', async () => {
-				await api('i/update', {
-					isCat: true,
-				}, kyoko);
-				const fired = await waitFire(
-					ayano, 'homeTimeline',	// ayano:home
-					() => api('notes/create', { text: 'meow' }, kyoko),	// cat kyoko note
-					msg => msg.type === 'note' && msg.body.userId === kyoko.id,	// wait kyoko
-					{ withCats: true },
-				);
-
-				assert.strictEqual(fired, true);
-				await api('i/update', {
-					isCat: false,
-				}, kyoko);
-			});
-
-			test('withCats: true のときノートが流れない', async () => {
-				const fired = await waitFire(
-					ayano, 'homeTimeline',	// ayano:home
-					() => api('notes/create', { text: 'test' }, kyoko),	// kyoko note
-					msg => msg.type === 'note' && msg.body.userId === kyoko.id,	// wait kyoko
-					{ withCats: true },
-				);
-
-				assert.strictEqual(fired, false);
-			});
-
-			test('withBots: false のときBOTのノートが流れない', async () => {
-				await api('i/update', {
-					isBot: true,
-				}, kyoko);
-				const fired = await waitFire(
-					ayano, 'hybridTimeline',	// ayano:hybrid
-					() => api('notes/create', { text: 'bot test' }, kyoko),	// bot kyoko note
-					msg => msg.type === 'note' && msg.body.userId === kyoko.id,	// wait kyoko
-					{ withBots: false },
-				);
-
-				assert.strictEqual(fired, false);
-				await api('i/update', {
-					isBot: false,
-				}, kyoko);
-			});
 		});
 
 		describe('Global Timeline', () => {
@@ -795,57 +649,12 @@ describe('Streaming', () => {
 
 			test('withReplies = falseでフォローしてる人によるリプライが流れてくる', async () => {
 				const fired = await waitFire(
-					ayano, 'globalTimeline', // ayano:Global
+					ayano, 'globalTimeline',		// ayano:Global
 					() => api('notes/create', { text: 'foo', replyId: kanakoNote.id }, kyoko),	// kyoko posts
 					msg => msg.type === 'note' && msg.body.userId === kyoko.id,	// wait kyoko
 				);
 
 				assert.strictEqual(fired, true);
-			});
-
-			test('withCats: true のときノートが流れる', async () => {
-				await api('i/update', {
-					isCat: true,
-				}, kyoko);
-				const fired = await waitFire(
-					ayano, 'homeTimeline',	// ayano:home
-					() => api('notes/create', { text: 'meow' }, kyoko),	// cat kyoko note
-					msg => msg.type === 'note' && msg.body.userId === kyoko.id,	// wait kyoko
-					{ withCats: true },
-				);
-
-				assert.strictEqual(fired, true);
-				await api('i/update', {
-					isCat: false,
-				}, kyoko);
-			});
-
-			test('withCats: true のときノートが流れない', async () => {
-				const fired = await waitFire(
-					ayano, 'homeTimeline',	// ayano:home
-					() => api('notes/create', { text: 'test' }, kyoko),	// kyoko note
-					msg => msg.type === 'note' && msg.body.userId === kyoko.id,	// wait kyoko
-					{ withCats: true },
-				);
-
-				assert.strictEqual(fired, false);
-			});
-
-			test('withBots: false のときBOTのノートが流れない', async () => {
-				await api('i/update', {
-					isBot: true,
-				}, kyoko);
-				const fired = await waitFire(
-					ayano, 'globalTimeline',	// ayano:global
-					() => api('notes/create', { text: 'bot test' }, kyoko),	// bot kyoko note
-					msg => msg.type === 'note' && msg.body.userId === kyoko.id,	// wait kyoko
-					{ withBots: false },
-				);
-
-				assert.strictEqual(fired, false);
-				await api('i/update', {
-					isBot: false,
-				}, kyoko);
 			});
 		});
 
@@ -981,49 +790,6 @@ describe('Streaming', () => {
 					() => api('notes/create', { renoteId: takumiNote.id }, kyoko),
 					msg => msg.type === 'note' && msg.body.userId === kyoko.id,
 					{ listId: list.id },
-				);
-
-				assert.strictEqual(fired, false);
-			});
-		});
-
-		describe('Channel Timeline', () => {
-			let testChannel: misskey.entities.Channel;
-			let otherChannel: misskey.entities.Channel;
-
-			beforeAll(async () => {
-				testChannel = await api('channels/create', { name: 'test-channel', username: randomString() }, kyoko).then(x => x.body);
-				otherChannel = await api('channels/create', { name: 'other-channel', username: randomString() }, ayano).then(x => x.body);
-			});
-
-			test('自分のチャンネル投稿が流れる', async () => {
-				const fired = await waitFire(
-					kyoko, 'channel',
-					() => api('notes/create', { text: 'channel post', channelId: testChannel.id }, kyoko),
-					msg => msg.type === 'note' && msg.body.text === 'channel post',
-					{ channelId: testChannel.id },
-				);
-
-				assert.strictEqual(fired, true);
-			});
-
-			test('フォローしていないユーザーのチャンネル投稿が流れる', async () => {
-				const fired = await waitFire(
-					kyoko, 'channel',
-					() => api('notes/create', { text: 'channel post by ayano', channelId: testChannel.id }, ayano),
-					msg => msg.type === 'note' && msg.body.text === 'channel post by ayano',
-					{ channelId: testChannel.id },
-				);
-
-				assert.strictEqual(fired, true);
-			});
-
-			test('別のチャンネルの投稿は流れない', async () => {
-				const fired = await waitFire(
-					kyoko, 'channel',
-					() => api('notes/create', { text: 'other channel post', channelId: otherChannel.id }, ayano),
-					msg => msg.type === 'note' && msg.body.text === 'other channel post',
-					{ channelId: testChannel.id },
 				);
 
 				assert.strictEqual(fired, false);

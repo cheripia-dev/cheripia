@@ -88,18 +88,29 @@ jobs:
         files: ./packages/backend/coverage/coverage-final.json
 
   e2e:
-    name: E2E tests (backend)
+    name: E2E tests (backend / ${{ matrix.target }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        node-version-file:
-          - .node-version
-          - .github/min.node-version
         include:
           # カバレッジの収集は実行時間が伸びるので、メインのNodeバージョンでのみ行う
           - node-version-file: .node-version
+            target: upstream
+            script: test-and-coverage:e2e:upstream
             coverage: true
+          - node-version-file: .node-version
+            target: cheripia
+            script: test-and-coverage:e2e:cheripia
+            coverage: true
+          - node-version-file: .github/min.node-version
+            target: upstream
+            script: test:e2e:upstream
+            coverage: false
+          - node-version-file: .github/min.node-version
+            target: cheripia
+            script: test:e2e:cheripia
+            coverage: false
 
     services:
       postgres:
@@ -133,13 +144,14 @@ jobs:
       - name: Build
         run: pnpm build
       - name: Test
-        run: pnpm --filter backend ${{ matrix.coverage && 'test-and-coverage:e2e' || 'test:e2e' }}
+        run: pnpm --filter backend ${{ matrix.script }}
       - name: Upload to Codecov
         if: ${{ matrix.coverage }}
         uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./packages/backend/coverage/coverage-final.json
+          flags: backend-e2e-${{ matrix.target }}
 
   migration:
     name: Migration tests (backend)

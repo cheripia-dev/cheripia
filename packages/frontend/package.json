@@ -12,6 +12,8 @@
 		"test": "vitest --run --globals --config vitest.config.unit.ts",
 		"test-and-coverage": "vitest --run --coverage --globals --config vitest.config.unit.ts",
 		"test:e2e": "playwright test --config playwright.config.ts",
+		"test:e2e:upstream": "playwright test --config playwright.config.ts --project=chromium",
+		"test:e2e:cheripia": "playwright test --config playwright.config.ts --project=cheripia",
 		"test:browser": "vitest --run --globals --config vitest.config.browser.ts",
 		"typecheck": "cross-env NODE_OPTIONS=--max-old-space-size=4096 vue-tsc --noEmit",
 		"eslint": "eslint --quiet \"src/**/*.{ts,vue}\"",
