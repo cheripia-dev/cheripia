@@ -83,6 +83,8 @@
 | --- | --- |
 | 全体 lint (任意) | `pnpm lint` |
 | Backend unit test | `pnpm --filter backend test` |
+| Backend unit test (upstream のみ: `test/unit` + `src/**/*.test.ts`) | `pnpm --filter backend test:unit:upstream` |
+| Backend unit test (fork 独自のみ) | `pnpm --filter backend test:unit:cheripia` |
 | Backend e2e test | `pnpm --filter backend test:e2e` |
 | Backend e2e test (upstream のみ) | `pnpm --filter backend test:e2e:upstream` |
 | Backend e2e test (fork 独自のみ) | `pnpm --filter backend test:e2e:cheripia` |
@@ -92,6 +94,8 @@
 | Backend federation test (fork 独自のみ) | `pnpm --filter backend test:fed:cheripia` |
 | Backend federation test (local Docker) | `packages/backend/test-federation/run-local-docker.sh` |
 | Frontend unit test | `pnpm --filter frontend test` |
+| Frontend unit test (upstream のみ) | `pnpm --filter frontend test:unit:upstream` |
+| Frontend unit test (fork 独自のみ) | `pnpm --filter frontend test:unit:cheripia` |
 | Frontend e2e test | `pnpm --filter frontend test:e2e` |
 | Frontend e2e test (upstream のみ) | `pnpm --filter frontend test:e2e:upstream` |
 | Frontend e2e test (fork 独自のみ) | `pnpm --filter frontend test:e2e:cheripia` |

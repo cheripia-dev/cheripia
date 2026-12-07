@@ -24,17 +24,29 @@ on:
 
 jobs:
   unit:
-    name: Unit tests (backend)
+    name: Unit tests (backend / ${{ matrix.target }})
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        node-version-file:
-          - .node-version
-          - .github/min.node-version
         include:
           # カバレッジの収集は実行時間が伸びるので、メインのNodeバージョンでのみ行う
           - node-version-file: .node-version
+            target: upstream
+            script: test-and-coverage:unit:upstream
             coverage: true
+          - node-version-file: .node-version
+            target: cheripia
+            script: test-and-coverage:unit:cheripia
+            coverage: true
+          - node-version-file: .github/min.node-version
+            target: upstream
+            script: test:unit:upstream
+            coverage: false
+          - node-version-file: .github/min.node-version
+            target: cheripia
+            script: test:unit:cheripia
+            coverage: false
 
     services:
       postgres:
@@ -79,13 +91,14 @@ jobs:
     - name: Build
       run: pnpm build
     - name: Test
-      run: pnpm --filter backend ${{ matrix.coverage && 'test-and-coverage' || 'test' }}
+      run: pnpm --filter backend ${{ matrix.script }}
     - name: Upload to Codecov
       if: ${{ matrix.coverage }}
       uses: codecov/codecov-action@v7
       with:
         token: ${{ secrets.CODECOV_TOKEN }}
         files: ./packages/backend/coverage/coverage-final.json
+        flags: backend-unit-${{ matrix.target }}
 
   e2e:
     name: E2E tests (backend / ${{ matrix.target }})
