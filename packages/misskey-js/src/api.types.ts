@@ -1,5 +1,5 @@
 import { Endpoints as Gen } from './autogen/endpoint.js';
-import { UserDetailed } from './autogen/models.js';
+import { UserDetailed, UserLite } from './autogen/models.js';
 import {
 	AdminRolesCreateRequest,
 	AdminRolesCreateResponse,
@@ -73,11 +73,18 @@ export type Endpoints = Overwrite<
 			req: UsersShowRequest;
 			res: {
 				$switch: {
-					$cases: [[
-						{
-							userIds?: string[];
-						}, UserDetailed[],
-					]];
+					$cases: [
+						[{
+							userIds: string[];
+							detail: false;
+						}, UserLite[]],
+						[{
+							detail: false;
+						}, UserLite],
+						[{
+							userIds: string[];
+						}, UserDetailed[]],
+					];
 					$default: UserDetailed;
 				};
 			};

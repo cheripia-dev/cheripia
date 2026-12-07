@@ -1591,7 +1591,20 @@ export type Endpoints = Overwrite<Endpoints_2, {
                 $cases: [
                 [
                     {
-                    userIds?: string[];
+                    userIds: string[];
+                    detail: false;
+                },
+                UserLite[]
+                ],
+                [
+                    {
+                    detail: false;
+                },
+                UserLite
+                ],
+                [
+                    {
+                    userIds: string[];
                 },
                 UserDetailed[]
                 ]

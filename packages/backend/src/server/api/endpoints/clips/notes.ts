@@ -5,7 +5,6 @@
 
 import { Inject, Injectable } from '@nestjs/common';
 import { Brackets } from 'typeorm';
-import got, * as Got from 'got';
 import * as Redis from 'ioredis';
 import type { Config } from '@/config.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
@@ -15,6 +14,7 @@ import { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import { DI } from '@/di-symbols.js';
 import { sqlLikeEscape } from '@/misc/sql-like-escape.js';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
+import { MAX_REMOTE_API_RESPONSE_SIZE } from '@/misc/remote-api-utils.js';
 import { ApNoteService } from '@/core/activitypub/models/ApNoteService.js';
 import { MetaService } from '@/core/MetaService.js';
 import { UtilityService } from '@/core/UtilityService.js';
@@ -191,41 +191,29 @@ async function remote(
 ) {
 	const cache_key = 'clip:notes:' + local_id + '-' + (sinceId ? sinceId : '') + '-' + (untilId ? untilId : '') + '-' + limit;
 	const cache_value = await redisForRemoteApis.get(cache_key);
+	const oversizedCache = cache_value !== null && !cache_value.startsWith('__') && cache_value.length > MAX_REMOTE_API_RESPONSE_SIZE;
+	if (oversizedCache) {
+		await redisForRemoteApis.del(cache_key).catch(() => {});
+	}
 	let remote_json = null;
-	if (cache_value === null) {
+	if (cache_value === null || oversizedCache) {
 		//リモートのノートIDを対応するローカルのノートIDに解決する
 		const sinceIdRemote = sinceId ? await redisForRemoteApis.get('local-noteId:' + sinceId + '@' + host) : undefined;
 		const untilIdRemote = untilId ? await redisForRemoteApis.get('local-noteId:' + untilId + '@' + host) : undefined;
-		const timeout = 30 * 1000;
-		const operationTimeout = 60 * 1000;
-		const res = got.post(url, {
+		const res = await httpRequestService.send(url, {
+			method: 'POST',
 			headers: {
 				'User-Agent': config.userAgent,
 				'Content-Type': 'application/json; charset=utf-8',
 			},
-			timeout: {
-				lookup: timeout,
-				connect: timeout,
-				secureConnect: timeout,
-				socket: timeout,	// read timeout
-				response: timeout,
-				send: timeout,
-				request: operationTimeout,	// whole operation timeout
-			},
-			agent: {
-				http: httpRequestService.httpAgent,
-				https: httpRequestService.httpsAgent,
-			},
-			retry: {
-				limit: 1,
-			},
-			enableUnixSockets: false,
 			body: JSON.stringify({
 				clipId,
 				limit,
 				sinceId: sinceIdRemote,
 				untilId: untilIdRemote,
 			}),
+			timeout: 30 * 1000,
+			size: MAX_REMOTE_API_RESPONSE_SIZE,
 		});
 		remote_json = await res.text();
 		const redisPipeline = redisForRemoteApis.pipeline();
@@ -235,12 +223,14 @@ async function remote(
 	} else {
 		remote_json = cache_value;
 	}
-	const remote_notes = JSON.parse(remote_json);
+	const parsed = JSON.parse(remote_json);
+	const remote_notes = Array.isArray(parsed) ? parsed.slice(0, limit) : [];
 	//リモートに照会する回数の上限
 	const create_limit = 5;
 	let create_count = 0;
 	const notes = [];
 	for (const note of remote_notes) {
+		if (typeof note !== 'object' || note === null) continue;
 		const uri = note.uri ? note.uri : 'https://' + host + '/notes/' + note.id;
 		if (uri !== null) {
 			if (create_count > create_limit) {

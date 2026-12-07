@@ -72,15 +72,18 @@ export default class extends Endpoint<typeof meta, typeof paramDef> {
 
 			let driveFile: MiDriveFile;
 
-			const uploadUrl = decoration.rawUrl ?? await this.avatarDecorationService.getRawUrl(decoration);
+			const uploadUrl = await this.avatarDecorationService.getRawUrl(decoration);
+			if (uploadUrl == null) {
+				throw new ApiError(meta.errors.noSuchDecoration);
+			}
 
 			try {
-				driveFile = await this.driveService.uploadFromUrl({ url: uploadUrl!, user: null, force: true });
+				driveFile = await this.driveService.uploadFromUrl({ url: uploadUrl, user: null, force: true });
 			} catch (e) {
 				throw new ApiError();
 			}
 
-			const isDuplicate = await this.avatarDecorationService.checkDuplicate(uploadUrl!, decoration.name);
+			const isDuplicate = await this.avatarDecorationService.checkDuplicate(uploadUrl, decoration.name);
 			if (isDuplicate) {
 				throw new ApiError(meta.errors.duplicateName);
 			}

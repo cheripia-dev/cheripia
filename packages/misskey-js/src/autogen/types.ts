@@ -9254,10 +9254,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    'application/json': {
-                        /** Format: id */
-                        id: string;
-                    };
+                    'application/json': components['schemas']['EmojiDetailed'];
                 };
             };
             /** @description Client error */
@@ -9920,10 +9917,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    'application/json': {
-                        /** Format: id */
-                        id: string;
-                    };
+                    'application/json': components['schemas']['EmojiDetailed'];
                 };
             };
             /** @description Client error */
@@ -41375,6 +41369,8 @@ export interface operations {
                 }) & {
                     /** @description The local host is represented with `null`. */
                     host?: string | null;
+                    /** @default true */
+                    detail?: boolean;
                 };
             };
         };
@@ -41385,7 +41381,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    'application/json': components['schemas']['UserDetailed'] | components['schemas']['UserDetailed'][];
+                    'application/json': components['schemas']['UserLite'] | components['schemas']['UserDetailed'] | components['schemas']['UserLite'][] | components['schemas']['UserDetailed'][];
                 };
             };
             /** @description Client error */

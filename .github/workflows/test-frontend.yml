@@ -56,8 +56,16 @@ jobs:
         files: ./packages/frontend/coverage/coverage-final.json
 
   e2e:
-    name: E2E tests (frontend)
+    name: E2E tests (frontend / ${{ matrix.project }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: chromium
+            script: test:e2e:upstream
+          - project: cheripia
+            script: test:e2e:cheripia
 
     services:
       postgres:
@@ -92,10 +100,10 @@ jobs:
       working-directory: packages/frontend
       run: pnpm exec playwright install --with-deps chromium
     - name: Test
-      run: pnpm start-server-and-test start:test http://localhost:61812 "pnpm --filter frontend test:e2e"
+      run: pnpm start-server-and-test start:test http://localhost:61812 "pnpm --filter frontend ${{ matrix.script }}"
       timeout-minutes: 15
     - uses: actions/upload-artifact@v7
       if: failure()
       with:
-        name: playwright-e2e-artifacts
+        name: playwright-e2e-artifacts-${{ matrix.project }}
         path: packages/frontend/test/e2e/artifacts

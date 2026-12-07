@@ -340,10 +340,21 @@ export class ReversiService implements OnApplicationShutdown, OnModuleInit {
 
 	@bindThis
 	public async matchSpecificUserCancel(user: MiUser, targetUser: MiUser, game_session_id:string | undefined = undefined) {
-		await this.redisClient.zrem(`reversi:matchSpecific:${targetUser.id}`, JSON.stringify({
-			from_user_id: user.id,
-			game_session_id,
-		}));
+		const key = `reversi:matchSpecific:${targetUser.id}`;
+		// zadd された member は host_user_id を含むため、JSON.stringify で再構築した値では
+		// zrem が一致しない。保存されている member を読み出して一致するものだけ削除する。
+		const invitations = await this.redisClient.zrange(key, '-inf', '+inf', 'BYSCORE');
+		const removes = invitations.filter(raw => {
+			try {
+				const invite = JSON.parse(raw) as { from_user_id?: unknown; game_session_id?: unknown; };
+				return invite.from_user_id === user.id && (game_session_id === undefined || invite.game_session_id === game_session_id);
+			} catch {
+				return false;
+			}
+		});
+		if (removes.length > 0) {
+			await this.redisClient.zrem(key, ...removes);
+		}
 	}
 
 	@bindThis
@@ -457,6 +468,21 @@ export class ReversiService implements OnApplicationShutdown, OnModuleInit {
 
 	@bindThis
 	private async startGame(game: MiReversiGame) {
+		if (!Reversi.isValidMap(game.map)) {
+			const updatedGame = {
+				...game,
+				user1Ready: false,
+				user2Ready: false,
+			};
+			await this.cacheGame(updatedGame);
+
+			this.globalEventService.publishReversiGameStream(game.id, 'changeReadyStates', {
+				user1: false,
+				user2: false,
+			});
+			return;
+		}
+
 		let bw: number;
 		if (game.bw === 'random') {
 			//連合プレイの場合完全ランダムにすると同期が大変なので連合管理用のidから生成する
@@ -567,7 +593,7 @@ export class ReversiService implements OnApplicationShutdown, OnModuleInit {
 	public isValidReversiUpdateValue<K extends typeof reversiUpdateKeys[number]>(key: K, value: unknown): value is MiReversiGame[K] {
 		switch (key) {
 			case 'map':
-				return Array.isArray(value) && value.every(row => typeof row === 'string');
+				return Reversi.isValidMap(value);
 			case 'bw':
 				return typeof value === 'string' && ['random', '1', '2'].includes(value);
 			case 'isLlotheo':

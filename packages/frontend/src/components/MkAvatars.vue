@@ -5,10 +5,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <div>
-	<div v-for="user in users.slice(0, limit)" :key="user.id" style="display:inline-block;width:32px;height:32px;margin-right:8px;">
+	<div v-for="user in users" :key="user.id" style="display:inline-block;width:32px;height:32px;margin-right:8px;">
 		<MkAvatar :user="user" style="width:32px; height:32px;" indicator link preview/>
 	</div>
-	<div v-if="users.length > limit" style="display: inline-block;">...</div>
+	<div v-if="users.length > 0 && userIds.length > limit" style="display: inline-block;">...</div>
 </div>
 </template>
 
@@ -28,7 +28,8 @@ const users = ref<Misskey.entities.UserLite[]>([]);
 
 onMounted(async () => {
 	users.value = await misskeyApi('users/show', {
-		userIds: props.userIds,
+		userIds: props.userIds.slice(0, props.limit),
+		detail: false,
 	});
 });
 </script>

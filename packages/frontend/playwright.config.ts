@@ -28,5 +28,11 @@ export default defineConfig({
 		use: {
 			browserName: 'chromium',
 		},
+	}, {
+		name: 'cheripia',
+		testDir: './test/e2e-cheripia',
+		use: {
+			browserName: 'chromium',
+		},
 	}],
 });

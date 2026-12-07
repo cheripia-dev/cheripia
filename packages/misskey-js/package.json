@@ -1,9 +1,9 @@
 {
 	"type": "module",
 	"name": "misskey-js",
-	"version": "1.13.0",
+	"version": "1.14.0",
 	"basedCherrypickVersion": "4.17.0",
-	"basedMisskeyVersion": "2026.11.0",
+	"basedMisskeyVersion": "2026.11.1",
 	"description": "Cheripia SDK for JavaScript",
 	"license": "MIT",
 	"main": "./built/index.js",
@@ -31,10 +31,7 @@
 		"lint": "pnpm typecheck && pnpm eslint",
 		"vitest": "vitest run --coverage",
 		"test": "pnpm vitest && pnpm tsd",
-		"update-autogen-code": "pnpm --filter misskey-js-type-generator generate && ncp generator/built/autogen src/autogen",
-		"biome-lint": "pnpm typecheck && pnpm biome lint src",
-		"format": "pnpm biome format",
-		"format:write": "pnpm biome format --write"
+		"update-autogen-code": "pnpm --filter misskey-js-type-generator generate && ncp generator/built/autogen src/autogen"
 	},
 	"repository": {
 		"type": "git",
@@ -42,18 +39,17 @@
 		"directory": "packages/misskey-js"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "2.5.15",
 		"@microsoft/api-extractor": "7.60.1",
 		"@types/node": "26.6.6",
-		"@typescript-eslint/eslint-plugin": "8.72.1",
-		"@typescript-eslint/parser": "8.72.1",
-		"@vitest/coverage-v8": "5.0.5",
+		"@typescript-eslint/eslint-plugin": "8.72.2",
+		"@typescript-eslint/parser": "8.72.2",
+		"@vitest/coverage-v8": "5.1.0",
 		"esbuild": "0.28.2",
 		"execa": "10.2.1",
 		"ncp": "2.0.0",
 		"nodemon": "3.1.14",
 		"tsd": "0.33.0",
-		"vitest": "5.0.5",
+		"vitest": "5.1.0",
 		"vitest-websocket-mock": "0.8.0"
 	},
 	"files": [

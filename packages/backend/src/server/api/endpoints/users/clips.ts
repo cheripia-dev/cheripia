@@ -14,7 +14,7 @@ import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import type { Config } from '@/config.js';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
 import { awaitAll } from '@/misc/prelude/await-all.js';
-import { emojis, fetch_remote_api, fetch_remote_user_id } from '@/misc/remote-api-utils.js';
+import { emojisMany, fetch_remote_api, fetch_remote_user_id, MAX_REMOTE_API_RESPONSE_SIZE } from '@/misc/remote-api-utils.js';
 import type { FindOptionsWhere } from 'typeorm';
 
 export const meta = {
@@ -97,7 +97,9 @@ async function remote(
 ) {
 	const cache_key = 'clip:user:' + user.id + '-' + sinceId + '-' + untilId;
 	const cache_value = await redisForRemoteApis.get(cache_key);
-	if (cache_value !== null) {
+	if (cache_value !== null && !cache_value.startsWith('__') && cache_value.length > MAX_REMOTE_API_RESPONSE_SIZE) {
+		await redisForRemoteApis.del(cache_key).catch(() => {});
+	} else if (cache_value !== null) {
 		//ステータス格納
 		if (cache_value.startsWith('__')) {
 			if (cache_value === '__SKIP_FETCH') return [];
@@ -116,8 +118,18 @@ async function remote(
 	}
 	const remote_json = await fetch_remote_api(config, httpRequestService, user.host, '/api/users/clips', { userId: remote_user_id, limit, sinceId, untilId });
 	const json = JSON.parse(remote_json);
+	const remoteClips = (Array.isArray(json) ? json.slice(0, limit) : [])
+		.filter(item => typeof item === 'object' && item !== null);
+	const resolvedEmojis = await emojisMany(
+		config,
+		httpRequestService,
+		redisForRemoteApis,
+		user.host,
+		remoteClips.map(remote_clip => remote_clip.description),
+	);
 	const clips = [];
-	for (const remote_clip of json) {
+	for (let i = 0; i < remoteClips.length; i++) {
+		const remote_clip = remoteClips[i];
 		const clip = await awaitAll({
 			id: remote_clip.id + '@' + user.host,
 			createdAt: remote_clip.createdAt ? remote_clip.createdAt : null,
@@ -130,7 +142,7 @@ async function remote(
 			favoritedCount: remote_clip.favoritedCount,
 			isFavorited: false,
 			notesCount: remote_clip.notesCount,
-			emojis: remote_clip.description ? emojis(config, httpRequestService, redisForRemoteApis, user.host, remote_clip.description) : {},
+			emojis: resolvedEmojis[i],
 		});
 		clips.push(clip);
 	}
