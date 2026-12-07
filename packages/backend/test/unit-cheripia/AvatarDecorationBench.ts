@@ -5,7 +5,7 @@
 
 // アバターデコレーションAPub受信(ap_decorationsブランチ)の規模ベンチマーク。
 // 通常CIでは実行しない: 環境変数 DECORATION_BENCH=true のときだけ走る。
-// 実行例: DECORATION_BENCH=true npx vitest run --config vitest.config.unit.ts test/unit/AvatarDecorationBench.ts
+// 実行例: DECORATION_BENCH=true npx vitest run --config vitest.config.unit-cheripia.ts test/unit-cheripia/AvatarDecorationBench.ts
 //
 // スケール(コミットメッセージのベンチ再現): ユーザー10万、マーク済みホスト1000、
 // 1ホストあたり定義行1500(うち400行は参照済み・1100行は孤児)= 定義行計150万、孤児計110万。
