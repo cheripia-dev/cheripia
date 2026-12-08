@@ -29,6 +29,7 @@ import type { Config } from '@/config.js';
 import { AccountMoveService } from '@/core/AccountMoveService.js';
 import { UtilityService } from '@/core/UtilityService.js';
 import type { ThinUser } from '@/queue/types.js';
+import { RoleService } from '@/core/RoleService.js';
 import Logger from '../logger.js';
 
 const logger = new Logger('following/create');
@@ -90,6 +91,7 @@ export class UserFollowingService implements OnModuleInit {
 		private accountMoveService: AccountMoveService,
 		private perUserFollowingChart: PerUserFollowingChart,
 		private instanceChart: InstanceChart,
+		private roleService: RoleService,
 	) {
 	}
 
@@ -107,15 +109,10 @@ export class UserFollowingService implements OnModuleInit {
 	public async follow(
 		_follower: ThinUser,
 		_followee: ThinUser,
-		{ requestId, silent = false, withReplies, autoAccept: autoAcceptRequested = false }: {
+		{ requestId, silent = false, withReplies }: {
 			requestId?: string,
 			silent?: boolean,
 			withReplies?: boolean,
-			/**
-			 * cheripia: 呼び出し側が承認をスキップできると判断した場合に true を渡す。
-			 * フォロー対象が承認を必要としていてもフォローリクエストは作成されず、即座にフォローされる。
-			 */
-			autoAccept?: boolean,
 		} = {},
 	): Promise<void> {
 		/**
@@ -197,8 +194,18 @@ export class UserFollowingService implements OnModuleInit {
 			(this.userEntityService.isLocalUser(follower) && this.userEntityService.isRemoteUser(followee) && process.env.FORCE_FOLLOW_REMOTE_USER_FOR_TESTING !== 'true') ||
 			(this.userEntityService.isLocalUser(followee) && this.userEntityService.isRemoteUser(follower) && this.utilityService.isSilencedHost(this.meta.silencedHosts, follower.host))
 		) {
-			// cheripia: 承認をスキップして良いと呼び出し側が判断した場合は、以下を確認せず即フォローする
-			let autoAccept = autoAcceptRequested;
+			let autoAccept = false;
+
+			// cheripia: ローカルのチャンネルをフォローする時
+			if (followee.channelId !== null && followee.host === null) {
+				//インスタンスのモデレーターは自動承認
+				autoAccept = await this.roleService.isModerator(follower);
+				if (!autoAccept) {
+					//チャンネルの管理者も自動承認
+					followee.channel ??= await this.channelsRepository.findOneBy({ id: followee.channelId });
+					autoAccept = followee.channel?.userId === follower.id;
+				}
+			}
 
 			// 鍵アカウントであっても、既にフォローされていた場合はスルー
 			if (!autoAccept) {
