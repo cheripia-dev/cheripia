@@ -107,10 +107,15 @@ export class UserFollowingService implements OnModuleInit {
 	public async follow(
 		_follower: ThinUser,
 		_followee: ThinUser,
-		{ requestId, silent = false, withReplies }: {
+		{ requestId, silent = false, withReplies, autoAccept: autoAcceptRequested = false }: {
 			requestId?: string,
 			silent?: boolean,
 			withReplies?: boolean,
+			/**
+			 * cheripia: 呼び出し側が承認をスキップできると判断した場合に true を渡す。
+			 * フォロー対象が承認を必要としていてもフォローリクエストは作成されず、即座にフォローされる。
+			 */
+			autoAccept?: boolean,
 		} = {},
 	): Promise<void> {
 		/**
@@ -192,17 +197,20 @@ export class UserFollowingService implements OnModuleInit {
 			(this.userEntityService.isLocalUser(follower) && this.userEntityService.isRemoteUser(followee) && process.env.FORCE_FOLLOW_REMOTE_USER_FOR_TESTING !== 'true') ||
 			(this.userEntityService.isLocalUser(followee) && this.userEntityService.isRemoteUser(follower) && this.utilityService.isSilencedHost(this.meta.silencedHosts, follower.host))
 		) {
-			let autoAccept = false;
+			// cheripia: 承認をスキップして良いと呼び出し側が判断した場合は、以下を確認せず即フォローする
+			let autoAccept = autoAcceptRequested;
 
 			// 鍵アカウントであっても、既にフォローされていた場合はスルー
-			const isFollowing = await this.followingsRepository.exists({
-				where: {
-					followerId: follower.id,
-					followeeId: followee.id,
-				},
-			});
-			if (isFollowing) {
-				autoAccept = true;
+			if (!autoAccept) {
+				const isFollowing = await this.followingsRepository.exists({
+					where: {
+						followerId: follower.id,
+						followeeId: followee.id,
+					},
+				});
+				if (isFollowing) {
+					autoAccept = true;
+				}
 			}
 
 			// フォローしているユーザーは自動承認オプション

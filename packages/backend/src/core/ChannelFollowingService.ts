@@ -9,6 +9,7 @@ import { DI } from '@/di-symbols.js';
 import type { UsersRepository, FollowingsRepository, ChannelsRepository, MiUser } from '@/models/_.js';
 import { MiChannel } from '@/models/_.js';
 import { GlobalEvents, GlobalEventService } from '@/core/GlobalEventService.js';
+import { RoleService } from '@/core/RoleService.js';
 import { bindThis } from '@/decorators.js';
 import { RedisKVCache } from '@/misc/cache.js';
 import { UserEntityService } from './entities/UserEntityService.js';
@@ -33,6 +34,7 @@ export class ChannelFollowingService implements OnModuleInit {
 		private globalEventService: GlobalEventService,
 		private userEntityService: UserEntityService,
 		private userFollowingService: UserFollowingService,
+		private roleService: RoleService,
 	) {
 		this.userFollowingChannelsCache = new RedisKVCache<Set<string>>(this.redisClient, 'userFollowingChannels', {
 			lifetime: 1000 * 60 * 30, // 30m
@@ -51,6 +53,21 @@ export class ChannelFollowingService implements OnModuleInit {
 	}
 
 	onModuleInit() {
+	}
+
+	/**
+	 * チャンネルのメンバー承認 (メンバーのフォローリクエストの承認 / 拒否) を行えるユーザーかどうかを判定する.
+	 * チャンネルの管理者(オーナー), または インスタントのモデレーター / 管理者であること.
+	 */
+	@bindThis
+	public async canManageMembers(user: MiUser, channel: MiChannel): Promise<boolean> {
+		if (channel.host !== null) {
+			return false;
+		}
+		if (channel.userId === user.id) {
+			return true;
+		}
+		return this.roleService.isModerator(user);
 	}
 
 	/**
@@ -105,7 +122,10 @@ export class ChannelFollowingService implements OnModuleInit {
 		if (targetChannel.actor == null) {
 			return;
 		}
-		await this.userFollowingService.follow(requestUser, targetChannel.actor);
+		// cheripia: メンバー承認権限を持つユーザー (チャンネルの管理者、または インスタントのモデレーター/管理者) は
+		// フォロー承認制チャンネルでもフォローリクエストを作成せず、即座にフォローする
+		const canManageMembers = await this.canManageMembers(requestUser, targetChannel);
+		await this.userFollowingService.follow(requestUser, targetChannel.actor, { autoAccept: canManageMembers });
 	}
 
 	@bindThis

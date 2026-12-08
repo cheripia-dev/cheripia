@@ -492,4 +492,89 @@ describe('Channel', () => {
 			assert.strictEqual(requests.body.length, 0, '承認待ちは空になる');
 		});
 	});
+
+	describe('フォロー承認制の承認権限', () => {
+		let owner: misskey.entities.SignupResponse;
+		let moderator: misskey.entities.SignupResponse;
+		let stranger: misskey.entities.SignupResponse;
+		let channel: misskey.entities.ChannelsCreateResponse;
+
+		const isMember = async (userId: string, as: misskey.entities.SignupResponse): Promise<boolean> => {
+			const res = await api('users/followers', { userId: channel.actorId! }, as);
+			assert.strictEqual(res.status, 200);
+			return res.body.some((f) => f.follower?.id === userId);
+		};
+
+		const hasPendingRequest = async (userId: string): Promise<boolean> => {
+			const res = await api('channels/members/requests', { channelId: channel.id }, owner);
+			assert.strictEqual(res.status, 200);
+			return res.body.some((req: { follower: { id: string } }) => req.follower.id === userId);
+		};
+
+		beforeAll(async () => {
+			owner = await signup({ username: randomString() });
+			moderator = await signup({ username: randomString() });
+			stranger = await signup({ username: randomString() });
+
+			const role = await api('admin/roles/create', {
+				name: randomString(),
+				description: '',
+				color: null,
+				iconUrl: null,
+				target: 'manual',
+				condFormula: {},
+				displayOrder: 0,
+				canEditMembersByModerator: false,
+				asBadge: false,
+				isAdministrator: false,
+				isExplorable: false,
+				isModerator: true,
+				isPublic: false,
+				policies: {},
+			}, root);
+			assert.strictEqual(role.status, 200, 'モデレーターロールが作成されること');
+
+			const assign = await api('admin/roles/assign', { expiresAt: null, roleId: role.body.id, userId: moderator.id }, root);
+			assert.strictEqual(assign.status, 204, 'モデレーターロールが割り当てられること');
+
+			const res = await api('channels/create', { name: 'locked-privilege-channel', username: randomString(), isLocked: true }, owner);
+			assert.strictEqual(res.status, 200);
+			channel = res.body;
+			assert.strictEqual(channel.isLocked, true, '承認制チャンネルであること');
+		});
+
+		test('チャンネルの管理者(オーナー)は承認待ちにならず即メンバーになる', async () => {
+			const follow = await api('channels/follow', { channelId: channel.id }, owner);
+			assert.strictEqual(follow.status, 204);
+			assert.ok(await isMember(owner.id, owner), '即メンバーになる');
+			assert.ok(!(await hasPendingRequest(owner.id)), '承認待ちに入らない');
+		});
+
+		test('インスタントのモデレーターは承認待ちにならず即メンバーになる', async () => {
+			const follow = await api('channels/follow', { channelId: channel.id }, moderator);
+			assert.strictEqual(follow.status, 204);
+			assert.ok(await isMember(moderator.id, owner), '即メンバーになる');
+			assert.ok(!(await hasPendingRequest(moderator.id)), '承認待ちに入らない');
+		});
+
+		test('承認権限のないユーザーは承認待ちになる', async () => {
+			const follow = await api('channels/follow', { channelId: channel.id }, stranger);
+			assert.strictEqual(follow.status, 204);
+			assert.ok(!(await isMember(stranger.id, owner)), 'メンバーにならない');
+			assert.ok(await hasPendingRequest(stranger.id), '承認待ちに入る');
+		});
+
+		test('承認制でないチャンネルでは権限の有無に関わらず即メンバーになる', async () => {
+			const unlocked = await api('channels/create', { name: 'unlocked-privilege-channel', username: randomString() }, owner);
+			assert.strictEqual(unlocked.status, 200);
+			assert.strictEqual(unlocked.body.isLocked, false);
+
+			const follow = await api('channels/follow', { channelId: unlocked.body.id }, stranger);
+			assert.strictEqual(follow.status, 204);
+
+			const members = await api('users/followers', { userId: unlocked.body.actorId! }, owner);
+			assert.strictEqual(members.status, 200);
+			assert.ok(members.body.some((f) => f.follower?.id === stranger.id), '即メンバーになる');
+		});
+	});
 });
