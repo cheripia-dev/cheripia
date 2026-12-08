@@ -1642,17 +1642,6 @@ declare module '../api.js' {
     ): Promise<SwitchCaseResponseType<E, P>>;
 
     /**
-     * Show everyone that follows this channel.
-     * 
-     * **Credential required**: *No*
-     */
-    request<E extends 'channels/members/list', P extends Endpoints[E]['req']>(
-      endpoint: E,
-      params: P,
-      credential?: string | null,
-    ): Promise<SwitchCaseResponseType<E, P>>;
-
-    /**
      * No description provided.
      * 
      * **Credential required**: *Yes* / **Permission**: *write:following*

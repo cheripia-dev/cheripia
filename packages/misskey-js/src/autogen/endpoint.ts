@@ -211,8 +211,6 @@ import type {
 	ChannelsFollowedRequest,
 	ChannelsFollowedResponse,
 	ChannelsMembersAcceptRequest,
-	ChannelsMembersListRequest,
-	ChannelsMembersListResponse,
 	ChannelsMembersRejectRequest,
 	ChannelsMembersRemoveRequest,
 	ChannelsMembersRequestsRequest,
@@ -896,7 +894,6 @@ export type Endpoints = {
 	'channels/follow': { req: ChannelsFollowRequest; res: EmptyResponse };
 	'channels/followed': { req: ChannelsFollowedRequest; res: ChannelsFollowedResponse };
 	'channels/members/accept': { req: ChannelsMembersAcceptRequest; res: EmptyResponse };
-	'channels/members/list': { req: ChannelsMembersListRequest; res: ChannelsMembersListResponse };
 	'channels/members/reject': { req: ChannelsMembersRejectRequest; res: EmptyResponse };
 	'channels/members/remove': { req: ChannelsMembersRemoveRequest; res: EmptyResponse };
 	'channels/members/requests': { req: ChannelsMembersRequestsRequest; res: ChannelsMembersRequestsResponse };

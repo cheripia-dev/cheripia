@@ -31,7 +31,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 	<section class="_gaps">
 		<div :class="$style.sectionTitle"><i class="ti ti-users ti-fw"></i><span>{{ i18n.ts.members }}</span></div>
-		<MkPagination :paginator="membersPaginator">
+		<!-- actorId が無い旧チャンネルはメンバーが存在しないのと同じなので API を呼ばず空を表示する -->
+		<MkPagination v-if="channel.actorId" :paginator="membersPaginator">
 			<template #empty><MkResult type="empty" :text="i18n.ts._channel.noMembers"/></template>
 			<template #default="{ items }">
 				<div class="_gaps">
@@ -50,6 +51,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</div>
 			</template>
 		</MkPagination>
+		<MkResult v-else type="empty" :text="i18n.ts._channel.noMembers"/>
 	</section>
 </div>
 </template>
@@ -80,15 +82,16 @@ const requestsPaginator = markRaw(new Paginator('channels/members/requests', {
 	computedParams: computed(() => ({ channelId: props.channel.id })),
 }));
 
-const membersPaginator = markRaw(new Paginator('channels/members/list', {
+const membersPaginator = markRaw(new Paginator('users/followers', {
 	limit: 20,
-	computedParams: computed(() => ({ channelId: props.channel.id })),
+	computedParams: computed(() => ({ userId: props.channel.actorId! })),
 }));
 
 async function reloadAll(): Promise<void> {
 	await Promise.all([
 		requestsPaginator.reload(),
-		membersPaginator.reload(),
+		// actorId が無いチャンネルはメンバー一覧を持たないため、失敗リクエストを飛ばさないようガードする
+		props.channel.actorId ? membersPaginator.reload() : Promise.resolve(),
 	]);
 }
 

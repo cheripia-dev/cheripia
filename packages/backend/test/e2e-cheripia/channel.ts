@@ -422,7 +422,7 @@ describe('Channel', () => {
 			const follow = await api('channels/follow', { channelId: channel.id }, follower);
 			assert.strictEqual(follow.status, 204);
 
-			const members = await api('channels/members/list', { channelId: channel.id }, follower);
+			const members = await api('users/followers', { userId: channel.actorId! }, follower);
 			assert.strictEqual(members.status, 200);
 			assert.strictEqual(members.body.length, 0, '承認前はメンバーに含まれない');
 
@@ -450,7 +450,7 @@ describe('Channel', () => {
 			const accept = await api('channels/members/accept', { channelId: channel.id, userId: follower.id }, owner);
 			assert.strictEqual(accept.status, 204);
 
-			const members = await api('channels/members/list', { channelId: channel.id }, follower);
+			const members = await api('users/followers', { userId: channel.actorId! }, follower);
 			assert.strictEqual(members.status, 200);
 			assert.ok(members.body.some((f) => f.follower?.id === follower.id), '承認後はメンバーに含まれる');
 
@@ -462,7 +462,7 @@ describe('Channel', () => {
 			const remove = await api('channels/members/remove', { channelId: channel.id, userId: follower.id }, owner);
 			assert.strictEqual(remove.status, 204);
 
-			const members = await api('channels/members/list', { channelId: channel.id }, follower);
+			const members = await api('users/followers', { userId: channel.actorId! }, follower);
 			assert.strictEqual(members.body.length, 0, '解除後はメンバーに含まれない');
 		});
 
@@ -485,7 +485,7 @@ describe('Channel', () => {
 			assert.strictEqual(update.status, 200);
 			assert.strictEqual(update.body.isLocked, false);
 
-			const members = await api('channels/members/list', { channelId: channel.id }, owner);
+			const members = await api('users/followers', { userId: channel.actorId! }, owner);
 			assert.ok(members.body.some((f) => f.follower?.id === follower3.id), '一括承認される');
 
 			const requests = await api('channels/members/requests', { channelId: channel.id }, owner);

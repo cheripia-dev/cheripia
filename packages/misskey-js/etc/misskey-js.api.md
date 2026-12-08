@@ -1097,12 +1097,6 @@ type ChannelsFollowRequest = operations['channels___follow']['requestBody']['con
 type ChannelsMembersAcceptRequest = operations['channels___members___accept']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
-type ChannelsMembersListRequest = operations['channels___members___list']['requestBody']['content']['application/json'];
-
-// @public (undocumented)
-type ChannelsMembersListResponse = operations['channels___members___list']['responses']['200']['content']['application/json'];
-
-// @public (undocumented)
 type ChannelsMembersRejectRequest = operations['channels___members___reject']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
@@ -1926,8 +1920,6 @@ declare namespace entities {
         ChannelsFollowedRequest,
         ChannelsFollowedResponse,
         ChannelsMembersAcceptRequest,
-        ChannelsMembersListRequest,
-        ChannelsMembersListResponse,
         ChannelsMembersRejectRequest,
         ChannelsMembersRemoveRequest,
         ChannelsMembersRequestsRequest,

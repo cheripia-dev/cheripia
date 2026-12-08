@@ -154,7 +154,6 @@ export * as 'channels/featured' from './endpoints/channels/featured.js';
 export * as 'channels/follow' from './endpoints/channels/follow.js';
 export * as 'channels/followed' from './endpoints/channels/followed.js';
 export * as 'channels/members/accept' from './endpoints/channels/members/accept.js';
-export * as 'channels/members/list' from './endpoints/channels/members/list.js';
 export * as 'channels/members/reject' from './endpoints/channels/members/reject.js';
 export * as 'channels/members/remove' from './endpoints/channels/members/remove.js';
 export * as 'channels/members/requests' from './endpoints/channels/members/requests.js';
