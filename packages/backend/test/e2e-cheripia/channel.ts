@@ -431,13 +431,13 @@ describe('Channel', () => {
 			assert.ok(requests.body.some((req: { follower: { id: string } }) => req.follower.id === follower.id), '承認待ちに入る');
 		});
 
-		test('オーナー以外は承認待ち一覧を取得できない', async () => {
+		test('管理者以外は承認待ち一覧を取得できない', async () => {
 			const res = await api('channels/members/requests', { channelId: channel.id }, stranger);
 			assert.strictEqual(res.status, 400);
 			assert.strictEqual(castAsError(res.body as any).error.code, 'ACCESS_DENIED');
 		});
 
-		test('オーナー以外は承認・拒否・解除できない', async () => {
+		test('管理者以外は承認・拒否・解除できない', async () => {
 			const accept = await api('channels/members/accept', { channelId: channel.id, userId: follower.id }, stranger);
 			assert.strictEqual(accept.status, 400);
 			const reject = await api('channels/members/reject', { channelId: channel.id, userId: follower.id }, stranger);
@@ -446,7 +446,7 @@ describe('Channel', () => {
 			assert.strictEqual(remove.status, 400);
 		});
 
-		test('オーナーが承認するとメンバーになる', async () => {
+		test('管理者が承認するとメンバーになる', async () => {
 			const accept = await api('channels/members/accept', { channelId: channel.id, userId: follower.id }, owner);
 			assert.strictEqual(accept.status, 204);
 
@@ -458,7 +458,7 @@ describe('Channel', () => {
 			assert.strictEqual(requests.body.length, 0, '承認待ちから消える');
 		});
 
-		test('オーナーがフォロワーを解除できる', async () => {
+		test('管理者がフォロワーを解除できる', async () => {
 			const remove = await api('channels/members/remove', { channelId: channel.id, userId: follower.id }, owner);
 			assert.strictEqual(remove.status, 204);
 
@@ -493,7 +493,7 @@ describe('Channel', () => {
 		});
 	});
 
-	describe('フォロー承認制の承認権限', () => {
+	describe('管理者の自動フォロー承認', () => {
 		let owner: misskey.entities.SignupResponse;
 		let moderator: misskey.entities.SignupResponse;
 		let stranger: misskey.entities.SignupResponse;
@@ -543,14 +543,14 @@ describe('Channel', () => {
 			assert.strictEqual(channel.isLocked, true, '承認制チャンネルであること');
 		});
 
-		test('チャンネルの管理者(オーナー)は承認待ちにならず即メンバーになる', async () => {
+		test('チャンネル管理者は即メンバーになる', async () => {
 			const follow = await api('channels/follow', { channelId: channel.id }, owner);
 			assert.strictEqual(follow.status, 204);
 			assert.ok(await isMember(owner.id, owner), '即メンバーになる');
 			assert.ok(!(await hasPendingRequest(owner.id)), '承認待ちに入らない');
 		});
 
-		test('インスタントのモデレーターは承認待ちにならず即メンバーになる', async () => {
+		test('インスタンスのモデレーターは即メンバーになる', async () => {
 			const follow = await api('channels/follow', { channelId: channel.id }, moderator);
 			assert.strictEqual(follow.status, 204);
 			assert.ok(await isMember(moderator.id, owner), '即メンバーになる');
