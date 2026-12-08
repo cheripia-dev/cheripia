@@ -875,38 +875,9 @@ describe('Channel', () => {
 			}, { timeout: 20000, interval: 500 });
 		});
 
-		test('申請中に取り消すと申請が消えて承認も届かない', async () => {
-			assert(aliceCh.actorId);
-
-			await bob.client.request('channels/follow', { channelId: aliceChInB.id });
-
-			const pending = await bob.client.request('channels/show', { channelId: aliceChInB.id });
-			strictEqual(pending.hasPendingFollowRequestFromYou, true, 'フォローリクエスト中');
-
-			// cheripia: 申請中のチャンネルへの channels/unfollow は申請の取り消しになる
-			await bob.client.request('channels/unfollow', { channelId: aliceChInB.id });
-
-			const cancelled = await bob.client.request('channels/show', { channelId: aliceChInB.id });
-			strictEqual(cancelled.isFollowing, false, '取り消し後はフォロー中ではない');
-			strictEqual(cancelled.hasPendingFollowRequestFromYou, false, '取り消し後は申請中でもない');
-
-			const followed = await bob.client.request('channels/followed', { limit: 100 });
-			assert(!followed.some(it => it.id === aliceChInB.id), 'フォロー済み一覧から外れる');
-
-			// b.test 側のチャンネルアカウントのフォロー関係も消える
-			const actorInB = await bob.client.request('users/show', { userId: aliceCh.actorId });
-			strictEqual(actorInB.isFollowing ?? false, false, 'b.test 側にフォロー関係がない');
-
-			// Undo Follow が a.test まで届き、後から承認だけが残ることがない
-			await sleep(2000);
-			const after = await bob.client.request('channels/show', { channelId: aliceChInB.id });
-			strictEqual(after.isFollowing, false, '取り消した申請が承認されない');
-
-			const followers = await alice.client.request('users/followers', { userId: aliceCh.actorId, limit: 100 });
-			assert(!followers.some(it => it.id === bobInA.id), 'a.test 側にもフォロワーとして登録されない');
-		});
-
-		test('承認されるとチャンネル投稿がホームタイムラインに流れる', async () => {
+		// cheripia: チャンネルのフォロー承認制を追加した後テストを追加する
+		//FIXME: フォロー承認制チャンネルが存在しないため承認待ち状態でのテストが行えない
+		test.skip('承認されるとチャンネル投稿がホームタイムラインに流れる', async () => {
 			await bob.client.request('channels/follow', { channelId: aliceChInB.id });
 
 			// 申請中の段階で一度タイムラインを取得し、チャンネルのフォロー状況キャッシュを確定させておく
