@@ -14,10 +14,13 @@ import { RoleService } from '@/core/RoleService.js';
 import { NotePiningService } from '@/core/NotePiningService.js';
 import { extractCustomEmojisFromMfm } from '@/misc/extract-custom-emojis-from-mfm.js';
 import { extractHashtags } from '@/misc/extract-hashtags.js';
+import type { MiLocalUser } from '@/models/User.js';
 import { normalizeTag } from '@/misc/normalize-tag.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { HashtagService } from '@/core/HashtagService.js';
 import { DriveFileEntityService } from '@/core/entities/DriveFileEntityService.js';
+import { UserFollowingService } from '@/core/UserFollowingService.js';
+import { AccountUpdateService } from '@/core/AccountUpdateService.js';
 import { ApiError } from '../../error.js';
 
 export const meta = {
@@ -100,6 +103,7 @@ export const paramDef = {
 		},
 		color: { type: 'string', minLength: 1, maxLength: 16 },
 		isSensitive: { type: 'boolean', nullable: true },
+		isLocked: { type: 'boolean', nullable: true },
 	},
 	required: ['channelId'],
 } as const;
@@ -126,6 +130,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private globalEventService: GlobalEventService,
 		private hashtagService: HashtagService,
 		private driveFileEntityService: DriveFileEntityService,
+		private userFollowingService: UserFollowingService,
+		private accountUpdateService: AccountUpdateService,
 
 		private roleService: RoleService,
 	) {
@@ -278,12 +284,23 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 							this.hashtagService.updateUsertags(user, tags);
 						}
 					}
+					if (typeof ps.isLocked === 'boolean') {
+						updates.isLocked = ps.isLocked;
+					}
 					if (Object.keys(updates).length > 0) {
 						await this.usersRepository.update(channel.actorId, updates);
 						this.globalEventService.publishInternalEvent('localUserUpdated', { id: channel.actorId });
 					}
+					if (typeof ps.isLocked === 'boolean' && account != null && account.isLocked !== ps.isLocked) {
+						// 承認制を解除したときは保留中のフォローリクエストをまとめて承認する
+						if (!ps.isLocked) {
+							await this.userFollowingService.acceptAllFollowRequests(account as MiLocalUser);
+						}
+						// リモートに manuallyApprovesFollowers の変更を伝える
+						this.accountUpdateService.publishToFollowers(channel.actorId);
+					}
 				}
-				await this.channelsRepository.update(channel.id, {
+				const channelUpdates = {
 					...(ps.name !== undefined ? { name: ps.name } : {}),
 					...(ps.description !== undefined ? { description: ps.description } : {}),
 					...(ps.pinnedNoteIds !== undefined ? { pinnedNoteIds: ps.pinnedNoteIds } : {}),
@@ -291,7 +308,10 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 					...(typeof ps.isArchived === 'boolean' ? { isArchived: ps.isArchived } : {}),
 					...(banner !== undefined ? { bannerId: banner?.id ?? null } : {}),
 					...(typeof ps.isSensitive === 'boolean' ? { isSensitive: ps.isSensitive } : {}),
-				});
+				};
+				if (Object.keys(channelUpdates).length > 0) {
+					await this.channelsRepository.update(channel.id, channelUpdates);
+				}
 			} catch (e) {
 				// DB反映に失敗したらこの処理で新規作成した複製ファイルだけ後始末する（元ファイルは残す）
 				if (channel.actorId != null) {

@@ -38,6 +38,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<template #label>{{ i18n.ts.sensitive }}</template>
 			</MkSwitch>
 
+			<MkSwitch v-if="channel == null || channel.host == null" v-model="isLocked">
+				<template #label>{{ i18n.ts.makeFollowManuallyApprove }}</template>
+			</MkSwitch>
+
 			<div>
 				<MkButton v-if="iconId == null && iconUrl == null" @click="setIconImage"><i class="ti ti-plus"></i> {{ i18n.ts._channel.setIcon }}</MkButton>
 				<div v-else-if="iconUrl" :class="$style.iconPreview">
@@ -120,6 +124,7 @@ const iconUrl = ref<string | null>(null);
 const iconId = ref<string | null | undefined>(undefined);
 const color = ref('#000');
 const isSensitive = ref(false);
+const isLocked = ref(false);
 const pinnedNoteIds = ref<Misskey.entities.Note['id'][]>([]);
 
 const host = toUnicode(config.host);
@@ -203,6 +208,7 @@ async function fetchChannel() {
 	iconId.value = undefined;
 	iconUrl.value = result.iconUrl;
 	isSensitive.value = result.isSensitive;
+	isLocked.value = result.isLocked;
 	pinnedNoteIds.value = result.pinnedNoteIds;
 	color.value = result.color;
 
@@ -236,6 +242,7 @@ function save() {
 		...(iconId.value !== undefined ? { iconId: iconId.value } : {}),
 		color: color.value,
 		isSensitive: isSensitive.value,
+		isLocked: isLocked.value,
 	} satisfies Misskey.entities.ChannelsCreateRequest;
 
 	if (props.channelId != null) {

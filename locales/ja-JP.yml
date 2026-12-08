@@ -2805,6 +2805,10 @@ _channel:
   notesCount: "{n}投稿があります"
   nameAndDescription: "名前と説明"
   nameOnly: "名前のみ"
+  pendingMembers: "保留中のメンバー"
+  removeMember: "メンバーから削除"
+  removeMemberConfirm: "メンバーから{name}を削除しますか？"
+  noMembers: "メンバーはいません"
 
 _menuDisplay:
   sideFull: "横"

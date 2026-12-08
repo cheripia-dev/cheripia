@@ -16,6 +16,8 @@ import type { GlobalEventService } from '@/core/GlobalEventService.js';
 import type { HashtagService } from '@/core/HashtagService.js';
 import type { NotePiningService } from '@/core/NotePiningService.js';
 import type { RoleService } from '@/core/RoleService.js';
+import type { UserFollowingService } from '@/core/UserFollowingService.js';
+import type { AccountUpdateService } from '@/core/AccountUpdateService.js';
 import ChannelsUpdateEndpoint from '@/server/api/endpoints/channels/update.js';
 
 describe('channels/update', () => {
@@ -38,6 +40,7 @@ describe('channels/update', () => {
 	const actor = {
 		id: channel.actorId,
 		username: 'channel',
+		isLocked: false,
 	} as unknown as MiLocalUser;
 	const copiedImage = {
 		...image,
@@ -53,6 +56,8 @@ describe('channels/update', () => {
 	let roleService: Mocked<RoleService>;
 	let userProfilesRepository: Mocked<UserProfilesRepository>;
 	let notePiningService: Mocked<NotePiningService>;
+	let userFollowingService: Mocked<UserFollowingService>;
+	let accountUpdateService: Mocked<AccountUpdateService>;
 	let endpoint: ChannelsUpdateEndpoint;
 
 	beforeEach(() => {
@@ -85,6 +90,12 @@ describe('channels/update', () => {
 			addPinned: vi.fn().mockResolvedValue(undefined),
 			removePinned: vi.fn().mockResolvedValue(undefined),
 		} as unknown as Mocked<NotePiningService>;
+		userFollowingService = {
+			acceptAllFollowRequests: vi.fn().mockResolvedValue(undefined),
+		} as unknown as Mocked<UserFollowingService>;
+		accountUpdateService = {
+			publishToFollowers: vi.fn().mockResolvedValue(undefined),
+		} as unknown as Mocked<AccountUpdateService>;
 
 		endpoint = new ChannelsUpdateEndpoint(
 			channelsRepository,
@@ -98,6 +109,8 @@ describe('channels/update', () => {
 			{ publishInternalEvent: vi.fn() } as unknown as Mocked<GlobalEventService>,
 			{ updateUsertags: vi.fn() } as unknown as Mocked<HashtagService>,
 			driveFileEntityService,
+			userFollowingService,
+			accountUpdateService,
 			roleService,
 		);
 	});
@@ -216,5 +229,33 @@ describe('channels/update', () => {
 		if (imageParams.bannerId && imageParams.iconId) {
 			expect(channelEntityService.deleteChannelAccountFile).toHaveBeenCalledWith(copiedImage.id, channel.actorId);
 		}
+	});
+
+	describe('isLocked', () => {
+		test('locks the channel account without accepting pending requests', async () => {
+			await endpoint.exec({ channelId: channel.id, isLocked: true }, me, null, null);
+
+			expect(usersRepository.update).toHaveBeenCalledWith(channel.actorId, { isLocked: true });
+			expect(userFollowingService.acceptAllFollowRequests).not.toHaveBeenCalled();
+			expect(accountUpdateService.publishToFollowers).toHaveBeenCalledWith(channel.actorId);
+		});
+
+		test('unlocks the channel account and accepts pending requests', async () => {
+			const lockedActor = { ...actor, isLocked: true } as unknown as MiLocalUser;
+			usersRepository.findOneBy.mockResolvedValue(lockedActor);
+
+			await endpoint.exec({ channelId: channel.id, isLocked: false }, me, null, null);
+
+			expect(usersRepository.update).toHaveBeenCalledWith(channel.actorId, { isLocked: false });
+			expect(userFollowingService.acceptAllFollowRequests).toHaveBeenCalledWith(lockedActor);
+			expect(accountUpdateService.publishToFollowers).toHaveBeenCalledWith(channel.actorId);
+		});
+
+		test('does nothing extra when the lock state does not change', async () => {
+			await endpoint.exec({ channelId: channel.id, isLocked: false }, me, null, null);
+
+			expect(userFollowingService.acceptAllFollowRequests).not.toHaveBeenCalled();
+			expect(accountUpdateService.publishToFollowers).not.toHaveBeenCalled();
+		});
 	});
 });

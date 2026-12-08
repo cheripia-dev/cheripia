@@ -10744,6 +10744,22 @@ export interface Locale extends ILocale {
          * 名前のみ
          */
         "nameOnly": string;
+        /**
+         * 保留中のメンバー
+         */
+        "pendingMembers": string;
+        /**
+         * メンバーから削除
+         */
+        "removeMember": string;
+        /**
+         * メンバーから{name}を削除しますか？
+         */
+        "removeMemberConfirm": ParameterizedString<"name">;
+        /**
+         * メンバーはいません
+         */
+        "noMembers": string;
     };
     "_menuDisplay": {
         /**

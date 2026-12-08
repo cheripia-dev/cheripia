@@ -239,17 +239,6 @@ export class UserFollowingService implements OnModuleInit {
 
 		await this.insertFollowingDoc(followee, follower, silent, withReplies, requestId ?? null);
 
-		if (this.userEntityService.isLocalUser(follower)) {
-			//followeeがチャンネルでfollowerがユーザー
-			const targetChannel = followee.channelId ? await this.channelsRepository.findOneBy({ id: followee.channelId }) : null;
-			if (targetChannel) {
-				this.globalEventService.publishInternalEvent('followChannel', {
-					userId: follower.id,
-					channelId: targetChannel.id,
-				});
-			}
-		}
-
 		if (this.userEntityService.isRemoteUser(follower) && this.userEntityService.isLocalUser(followee)) {
 			this.deliverAccept(follower, followee, requestId);
 		}
@@ -328,6 +317,11 @@ export class UserFollowingService implements OnModuleInit {
 			this.usersRepository.findOneByOrFail({ id: follower.id }),
 		]);
 
+		//followeeがチャンネルでfollowerがユーザー
+		if (this.userEntityService.isLocalUser(follower)) {
+			await this.publishFollowChannel(follower.id, followeeUser.channelId);
+		}
+
 		// Neither followee nor follower has moved.
 		if (!followeeUser.movedToUri && !followerUser.movedToUri) {
 			//#region Increment counts
@@ -384,6 +378,28 @@ export class UserFollowingService implements OnModuleInit {
 	}
 
 	@bindThis
+	private async publishFollowChannel(followerId: MiUser['id'], channelId: MiUser['channelId']): Promise<void> {
+		if (channelId == null) return;
+		const targetChannel = await this.channelsRepository.findOneBy({ id: channelId });
+		if (targetChannel == null) return;
+		this.globalEventService.publishInternalEvent('followChannel', {
+			userId: followerId,
+			channelId: targetChannel.id,
+		});
+	}
+
+	@bindThis
+	private async publishUnfollowChannel(followerId: MiUser['id'], channelId: MiUser['channelId']): Promise<void> {
+		if (channelId == null) return;
+		const targetChannel = await this.channelsRepository.findOneBy({ id: channelId });
+		if (targetChannel == null) return;
+		this.globalEventService.publishInternalEvent('unfollowChannel', {
+			userId: followerId,
+			channelId: targetChannel.id,
+		});
+	}
+
+	@bindThis
 	public async unfollow(
 		follower: {
 			id: MiUser['id']; host: MiUser['host']; uri: MiUser['host']; inbox: MiUser['inbox']; sharedInbox: MiUser['sharedInbox'];
@@ -417,13 +433,7 @@ export class UserFollowingService implements OnModuleInit {
 
 		if (this.userEntityService.isLocalUser(following.follower)) {
 			//followeeがチャンネルでfollowerがユーザー
-			const targetChannel = following.followee.channelId ? await this.channelsRepository.findOneBy({ id: following.followee.channelId }) : null;
-			if (targetChannel) {
-				this.globalEventService.publishInternalEvent('unfollowChannel', {
-					userId: following.follower.id,
-					channelId: targetChannel.id,
-				});
-			}
+			await this.publishUnfollowChannel(following.follower.id, following.followee.channelId);
 		}
 
 		if (!silent && this.userEntityService.isLocalUser(follower)) {
@@ -786,6 +796,11 @@ export class UserFollowingService implements OnModuleInit {
 		await this.followingsRepository.delete(following.id);
 
 		this.decrementFollowing(following.follower, following.followee);
+
+		if (this.userEntityService.isLocalUser(following.follower)) {
+			//followeeがチャンネルでfollowerがユーザー
+			await this.publishUnfollowChannel(following.follower.id, following.followee.channelId);
+		}
 	}
 
 	/**

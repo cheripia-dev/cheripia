@@ -1094,6 +1094,27 @@ type ChannelsFollowedResponse = operations['channels___followed']['responses']['
 type ChannelsFollowRequest = operations['channels___follow']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
+type ChannelsMembersAcceptRequest = operations['channels___members___accept']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChannelsMembersListRequest = operations['channels___members___list']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChannelsMembersListResponse = operations['channels___members___list']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
+type ChannelsMembersRejectRequest = operations['channels___members___reject']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChannelsMembersRemoveRequest = operations['channels___members___remove']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChannelsMembersRequestsRequest = operations['channels___members___requests']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChannelsMembersRequestsResponse = operations['channels___members___requests']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
 type ChannelsMuteCreateRequest = operations['channels___mute___create']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
@@ -1904,6 +1925,13 @@ declare namespace entities {
         ChannelsFollowRequest,
         ChannelsFollowedRequest,
         ChannelsFollowedResponse,
+        ChannelsMembersAcceptRequest,
+        ChannelsMembersListRequest,
+        ChannelsMembersListResponse,
+        ChannelsMembersRejectRequest,
+        ChannelsMembersRemoveRequest,
+        ChannelsMembersRequestsRequest,
+        ChannelsMembersRequestsResponse,
         ChannelsMuteCreateRequest,
         ChannelsMuteDeleteRequest,
         ChannelsMuteListResponse,
