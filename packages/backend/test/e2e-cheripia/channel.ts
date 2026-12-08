@@ -373,7 +373,7 @@ describe('Channel', () => {
 
 		test('フォローすると isFollowing が true になり、フォロー済み一覧に含まれる', async () => {
 			const followRes = await api('channels/follow', { channelId: channel.id }, alice);
-			assert.strictEqual(followRes.status, 200);
+			assert.strictEqual(followRes.status, 204);
 
 			const showRes = await api('channels/show', { channelId: channel.id }, alice);
 			assert.strictEqual(showRes.status, 200);
@@ -393,7 +393,7 @@ describe('Channel', () => {
 
 		test('unfollow で解除でき、解除後は一覧から外れる', async () => {
 			const unfollowRes = await api('channels/unfollow', { channelId: channel.id }, alice);
-			assert.strictEqual(unfollowRes.status, 200);
+			assert.strictEqual(unfollowRes.status, 204);
 
 			const showRes = await api('channels/show', { channelId: channel.id }, alice);
 			assert.strictEqual(showRes.status, 200);
@@ -407,7 +407,7 @@ describe('Channel', () => {
 
 		test('未フォロー状態での unfollow は成功として扱われる', async () => {
 			const res = await api('channels/unfollow', { channelId: channel.id }, alice);
-			assert.strictEqual(res.status, 200);
+			assert.strictEqual(res.status, 204);
 		});
 
 		test('フォロー済みチャンネル一覧はIDの降順でページングできる', async () => {

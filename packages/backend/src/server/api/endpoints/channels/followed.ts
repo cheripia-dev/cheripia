@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Brackets } from 'typeorm';
 import { Inject, Injectable } from '@nestjs/common';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import type { ChannelsRepository } from '@/models/_.js';
@@ -51,17 +50,19 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private queryService: QueryService,
 	) {
 		super(meta, paramDef, async (ps, me) => {
-			// cheripia: チャンネルのフォローはチャンネルアカウントのフォローとして処理されるため、
+			// cheripia: チャンネルのフォローはチャンネルアカウントのフォローとして扱われるため、
 			// フォローリクエストが保留中のチャンネルもフォロー中の一覧に含める。
-			// 並び順は従来と同じチャンネルIDの降順 (following.followee.channelId) を保つ。
+			// フォロー対象のアクターIDを先にUNIONで収集してからchannelテーブルに結合する。
+			// 2つのLEFT JOINをORで絞り込む形にするとPostgreSQLがchannel全件を走査するため、この順序を変えないこと。
+			// 並び順は従来通りチャンネルIDの降順 (following.followee.channelId)。
 			const q = this.channelsRepository.createQueryBuilder('channel')
-				.leftJoin('following', 'following', 'following.followeeId = channel.actorId AND following.followerId = :userId', { userId: me.id })
-				.leftJoin('follow_request', 'follow_request', 'follow_request.followeeId = channel.actorId AND follow_request.followerId = :userId', { userId: me.id })
-				.where('channel.actorId IS NOT NULL')
-				.andWhere(new Brackets(qb => {
-					qb.where('following.id IS NOT NULL')
-						.orWhere('follow_request.id IS NOT NULL');
-				}));
+				.innerJoin(
+					'(SELECT "followeeId" AS "actorId" FROM "following" WHERE "followerId" = :userId'
+					+ ' UNION SELECT "followeeId" AS "actorId" FROM "follow_request" WHERE "followerId" = :userId)',
+					'followed_channel',
+					'followed_channel."actorId" = channel."actorId"',
+					{ userId: me.id },
+				);
 
 			const query = this.queryService.makePaginationQuery(
 				q,
