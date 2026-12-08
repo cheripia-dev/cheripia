@@ -532,16 +532,10 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 			const imageUrl = typeof image === 'string' ? image : image?.url;
 			if (typeof imageUrl !== 'string') continue;
 
-			let parsedUrl: URL;
-			try {
-				parsedUrl = new URL(imageUrl);
-			} catch {
-				continue;
-			}
-			if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') continue;
-
-			// urlカラムはvarchar(1024) NOT NULL。極長URLはcreate/updateのDBエラーを誘発するためitemごと除外する(truncateすると壊れたURLになる)
-			if (imageUrl.length > 1024) continue;
+			// 定義行の URL は旧 API 方式(remoteUserUpdate)と同一の検証を通す。
+			// userinfo(user:pass@)付き URL や NUL 混在 URL は、pack 時のプロキシ URL 生成で
+			// 認証情報を流用される恐れがあるため、url カラム varchar(1024) 制約と併せ item ごと除外する
+			if (!isValidRemoteDecorationUrl(imageUrl)) continue;
 
 			const name = (typeof image === 'object' && typeof image.name === 'string' ? image.name : undefined) ??
 				(typeof item.name === 'string' ? item.name : undefined);

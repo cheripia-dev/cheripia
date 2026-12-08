@@ -191,6 +191,34 @@ describe('AvatarDecorationService', () => {
 			expect(decorations.every(d => d.remoteId == null)).toBe(true);
 		});
 
+		test('userinfo・相対・javascript・NUL混在URLの項目は旧API方式と同等に除外する', async () => {
+			const host = uniqueHost();
+			const user = await createRemoteUser(host);
+			const decorationsUri = `${user.uri}/collections/decorations`;
+			const userinfoItem = decorationItem(host, { image: { type: 'Image', url: `https://user:pass@${host}/files/cred.png` } });
+			const relativeItem = decorationItem(host, { image: { type: 'Image', url: '/flush' } });
+			const javascriptItem = decorationItem(host, { image: { type: 'Image', url: 'javascript:alert(1)' } });
+			const nulItem = decorationItem(host, { image: { type: 'Image', url: `https://${host}/files/a.png\u0000` } });
+			const validItem = decorationItem(host);
+
+			resolver.register(decorationsUri, {
+				id: decorationsUri,
+				type: 'OrderedCollection',
+				orderedItems: [userinfoItem, relativeItem, javascriptItem, nulItem, validItem],
+			});
+
+			const result = await avatarDecorationService.remoteDecorationsFromAp({ ...user, decorationsUri }, resolver);
+			expect(result).toBe('ok');
+
+			const updated = await usersRepository.findOneByOrFail({ id: user.id });
+			expect(updated.avatarDecorations).toHaveLength(1);
+
+			// 定義行も有効URLの1行のみ(host, rawUrl)で増えない
+			const decorations = await avatarDecorationsRepository.findBy({ host });
+			expect(decorations).toHaveLength(1);
+			expect(decorations[0]!.url).toContain('/files/');
+		});
+
 		test('firstページ参照形でもpartOf一致時に取り込み、不一致時はスキップする', async () => {
 			const host = uniqueHost();
 			const user = await createRemoteUser(host);
