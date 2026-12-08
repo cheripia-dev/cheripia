@@ -5609,9 +5609,14 @@ export type components = {
             usersCount: number;
             notesCount: number;
             isSensitive: boolean;
+            /** @description Whether it is being followed. cheripia: Following a channel is treated as following the channel account, so channels with pending follow requests also return true. */
             isFollowing?: boolean;
             isFavorited?: boolean;
             isMuting?: boolean;
+            /** @description cheripia: Whether you have a pending follow request to this channel. */
+            hasPendingFollowRequestFromYou?: boolean;
+            /** @description cheripia: Whether the channel account requires approval for follows. For remote channels, this corresponds to the Group's manuallyApprovesFollowers. */
+            isLocked: boolean;
             pinnedNotes?: components['schemas']['Note'][];
             host: string | null;
             actorId?: string;

@@ -18,6 +18,16 @@ function createService(
 	configOverrides: Partial<Config> = {},
 	metaOverrides: Partial<MiMeta> = {},
 	driveService: any = {},
+	repos: {
+		followingsRepository?: any;
+		followRequestsRepository?: any;
+		channelFavoritesRepository?: any;
+		channelMutingRepository?: any;
+		channelsRepository?: any;
+		usersRepository?: any;
+		driveFilesRepository?: any;
+		notesRepository?: any;
+	} = {},
 ): ChannelEntityService {
 	const config = {
 		id: 'aidx',
@@ -40,14 +50,15 @@ function createService(
 		{} as any,
 	);
 	return new ChannelEntityService(
+		repos.channelsRepository ?? ({} as any),
+		repos.followingsRepository ?? ({} as any),
+		repos.followRequestsRepository ?? ({} as any),
+		repos.channelFavoritesRepository ?? ({} as any),
+		repos.channelMutingRepository ?? ({} as any),
+		repos.notesRepository ?? ({} as any),
+		repos.driveFilesRepository ?? ({ findOneBy: vi.fn().mockResolvedValue(null) } as any),
 		{} as any,
-		{} as any,
-		{} as any,
-		{} as any,
-		{} as any,
-		{} as any,
-		{} as any,
-		{} as any,
+		repos.usersRepository ?? ({ findOneBy: vi.fn().mockResolvedValue(null) } as any),
 		{} as any,
 		driveFileEntityService,
 		new IdService(config),
@@ -195,6 +206,89 @@ describe('ChannelEntityService', () => {
 			const service = createService();
 			const packed = await service.pack(channel({ bannerId: null }), null);
 			assert.strictEqual(packed.iconUrl, null);
+		});
+	});
+
+	describe('フォロー状況と承認制の pack', () => {
+		const me = { id: 'me' };
+
+		function repoWith(existsResults: { followings?: boolean; followRequests?: boolean; favorites?: boolean; muting?: boolean }) {
+			return {
+				followingsRepository: { exists: vi.fn().mockResolvedValue(existsResults.followings ?? false) },
+				followRequestsRepository: { exists: vi.fn().mockResolvedValue(existsResults.followRequests ?? false) },
+				channelFavoritesRepository: { exists: vi.fn().mockResolvedValue(existsResults.favorites ?? false) },
+				channelMutingRepository: { exists: vi.fn().mockResolvedValue(existsResults.muting ?? false) },
+			};
+		}
+
+		test('フォロー済みなら isFollowing が true で申請中は false', async () => {
+			const service = createService({}, {}, {}, repoWith({ followings: true }));
+			const packed = await service.pack(channel({ actorId: 'actor' }), me);
+			assert.strictEqual(packed.isFollowing, true);
+			assert.strictEqual(packed.hasPendingFollowRequestFromYou, false);
+		});
+
+		test('フォローリクエスト中なら isFollowing も true になり hasPendingFollowRequestFromYou が true', async () => {
+			const service = createService({}, {}, {}, repoWith({ followRequests: true }));
+			const packed = await service.pack(channel({ actorId: 'actor' }), me);
+			assert.strictEqual(packed.isFollowing, true);
+			assert.strictEqual(packed.hasPendingFollowRequestFromYou, true);
+		});
+
+		test('me が無ければフォロー状況のフィールドは付かない', async () => {
+			const service = createService();
+			const packed = await service.pack(channel({ actorId: 'actor' }), null);
+			assert.ok(!('isFollowing' in packed));
+			assert.ok(!('hasPendingFollowRequestFromYou' in packed));
+		});
+
+		test('actor がフォローリクエストを承認制にしているなら isLocked が true', async () => {
+			const service = createService();
+			const packed = await service.pack(channel({ actorId: 'actor' }), null, false, {
+				actors: new Map([[('actor' as MiUser['id']), actorUser({ isLocked: true })]]),
+			});
+			assert.strictEqual(packed.isLocked, true);
+		});
+
+		test('actor が無いチャンネルは isLocked が false', async () => {
+			const service = createService();
+			const packed = await service.pack(channel({ actorId: null }), null);
+			assert.strictEqual(packed.isLocked, false);
+		});
+
+		test('packMany はフォローとフォローリクエストをまとめて取得し、actorId が無いチャンネルでもエラーにならない', async () => {
+			const followingChannel = channel({ actorId: 'actorFollowing' });
+			const requestChannel = channel({ actorId: 'actorRequest' });
+			const legacyChannel = channel({ actorId: null });
+
+			const followingsFindBy = vi.fn().mockResolvedValue([{ followeeId: 'actorFollowing' }]);
+			const followRequestsFindBy = vi.fn().mockResolvedValue([{ followeeId: 'actorRequest' }]);
+			const service = createService({}, {}, {}, {
+				channelsRepository: { find: vi.fn().mockResolvedValue([]) },
+				followingsRepository: { findBy: followingsFindBy },
+				followRequestsRepository: { findBy: followRequestsFindBy },
+				channelFavoritesRepository: { findBy: vi.fn().mockResolvedValue([]) },
+				channelMutingRepository: { findBy: vi.fn().mockResolvedValue([]) },
+				usersRepository: { findBy: vi.fn().mockResolvedValue([]), findOneBy: vi.fn().mockResolvedValue(null) },
+				driveFilesRepository: { findBy: vi.fn().mockResolvedValue([]), findOneBy: vi.fn().mockResolvedValue(null) },
+				notesRepository: { find: vi.fn().mockResolvedValue([]) },
+			});
+
+			const packed = await service.packMany([followingChannel, requestChannel, legacyChannel], me);
+
+			const byId = new Map(packed.map(it => [it.id, it]));
+			assert.strictEqual(byId.get(followingChannel.id)?.isFollowing, true);
+			assert.strictEqual(byId.get(followingChannel.id)?.hasPendingFollowRequestFromYou, false);
+			assert.strictEqual(byId.get(requestChannel.id)?.isFollowing, true);
+			assert.strictEqual(byId.get(requestChannel.id)?.hasPendingFollowRequestFromYou, true);
+			assert.strictEqual(byId.get(legacyChannel.id)?.isFollowing, false);
+			assert.strictEqual(byId.get(legacyChannel.id)?.hasPendingFollowRequestFromYou, false);
+
+			// In() に null を渡さないこと
+			const followingsArg = followingsFindBy.mock.calls[0]![0] as { followeeId: { value: unknown[] } };
+			assert.ok(followingsArg.followeeId.value.every(it => it != null));
+			const followRequestsArg = followRequestsFindBy.mock.calls[0]![0] as { followeeId: { value: unknown[] } };
+			assert.ok(followRequestsArg.followeeId.value.every(it => it != null));
 		});
 	});
 

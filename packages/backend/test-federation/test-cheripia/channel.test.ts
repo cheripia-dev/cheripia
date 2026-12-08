@@ -1,6 +1,6 @@
-import assert, { strictEqual } from 'node:assert';
+import assert, { rejects, strictEqual } from 'node:assert';
 import { notStrictEqual } from 'node:assert/strict';
-import { afterAll, beforeAll, describe, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, test } from 'vitest';
 import * as Misskey from 'misskey-js';
 import { isPureRenote } from 'misskey-js/note.js';
 import { createAccount, fetchAdmin, type LoginUser, randomUsername, resolveRemoteNote, resolveRemoteUser, sleep, uploadFile, waitFor } from './utils.js';
@@ -835,6 +835,96 @@ describe('Channel', () => {
 			} finally {
 				await alice.client.request('channels/unfollow', { channelId: carolChInA.id });
 			}
+		});
+	});
+
+	describe('フォローリクエスト中の表示と申請の取り消し', () => {
+		afterEach(async () => {
+			await bob.client.request('channels/unfollow', { channelId: aliceChInB.id }).catch(() => {});
+			await waitFor(async () => {
+				const channel = await bob.client.request('channels/show', { channelId: aliceChInB.id });
+				return channel.isFollowing !== true;
+			}, { timeout: 20000, interval: 500 }).catch(() => {});
+		});
+
+		test('リモートチャンネルのフォローは申請中も isFollowing が true で、申請中であることが分かる', async () => {
+			assert(aliceCh.actorId);
+
+			await bob.client.request('channels/follow', { channelId: aliceChInB.id });
+
+			const showing = await bob.client.request('channels/show', { channelId: aliceChInB.id });
+			strictEqual(showing.isFollowing, true, '申請中もフォロー中として応答する');
+			strictEqual(showing.hasPendingFollowRequestFromYou, true, 'フォローリクエスト中であることが分かる');
+			strictEqual(showing.isLocked, false, 'ローカル側で作られたチャンネルアカウントは承認制ではない');
+
+			const followed = await bob.client.request('channels/followed', { limit: 100 });
+			assert(followed.some(it => it.id === aliceChInB.id), '申請中のチャンネルもフォロー済み一覧に含まれる');
+
+			await rejects(
+				async () => await bob.client.request('channels/follow', { channelId: aliceChInB.id }),
+				(err: any) => {
+					strictEqual(err.code, 'ALREADY_FOLLOWING');
+					return true;
+				},
+			);
+
+			// a.test 側で承認されると申請中が解ける (isFollowing は true のまま)
+			await waitFor(async () => {
+				const channel = await bob.client.request('channels/show', { channelId: aliceChInB.id });
+				return channel.isFollowing === true && channel.hasPendingFollowRequestFromYou === false;
+			}, { timeout: 20000, interval: 500 });
+		});
+
+		test('申請中に取り消すと申請が消えて承認も届かない', async () => {
+			assert(aliceCh.actorId);
+
+			await bob.client.request('channels/follow', { channelId: aliceChInB.id });
+
+			const pending = await bob.client.request('channels/show', { channelId: aliceChInB.id });
+			strictEqual(pending.hasPendingFollowRequestFromYou, true, 'フォローリクエスト中');
+
+			// cheripia: 申請中のチャンネルへの channels/unfollow は申請の取り消しになる
+			await bob.client.request('channels/unfollow', { channelId: aliceChInB.id });
+
+			const cancelled = await bob.client.request('channels/show', { channelId: aliceChInB.id });
+			strictEqual(cancelled.isFollowing, false, '取り消し後はフォロー中ではない');
+			strictEqual(cancelled.hasPendingFollowRequestFromYou, false, '取り消し後は申請中でもない');
+
+			const followed = await bob.client.request('channels/followed', { limit: 100 });
+			assert(!followed.some(it => it.id === aliceChInB.id), 'フォロー済み一覧から外れる');
+
+			// b.test 側のチャンネルアカウントのフォロー関係も消える
+			const actorInB = await bob.client.request('users/show', { userId: aliceCh.actorId });
+			strictEqual(actorInB.isFollowing ?? false, false, 'b.test 側にフォロー関係がない');
+
+			// Undo Follow が a.test まで届き、後から承認だけが残ることがない
+			await sleep(2000);
+			const after = await bob.client.request('channels/show', { channelId: aliceChInB.id });
+			strictEqual(after.isFollowing, false, '取り消した申請が承認されない');
+
+			const followers = await alice.client.request('users/followers', { userId: aliceCh.actorId, limit: 100 });
+			assert(!followers.some(it => it.id === bobInA.id), 'a.test 側にもフォロワーとして登録されない');
+		});
+
+		test('承認されるとチャンネル投稿がホームタイムラインに流れる', async () => {
+			await bob.client.request('channels/follow', { channelId: aliceChInB.id });
+
+			// 申請中の段階で一度タイムラインを取得し、チャンネルのフォロー状況キャッシュを確定させておく
+			await bob.client.request('notes/timeline', { limit: 10 });
+
+			await waitFor(async () => {
+				const channel = await bob.client.request('channels/show', { channelId: aliceChInB.id });
+				return channel.isFollowing === true && channel.hasPendingFollowRequestFromYou === false;
+			}, { timeout: 20000, interval: 500 });
+
+			const marker = randomUsername();
+			await alice.client.request('notes/create', { text: marker, channelId: aliceCh.id, visibility: 'public' });
+
+			// 承認直後から、キャッシュのTTLを待たずにチャンネル投稿が流れてくる
+			await waitFor(async () => {
+				const htl = await bob.client.request('notes/timeline', { limit: 100 });
+				return htl.some(note => note.text === marker || note.renote?.text === marker);
+			}, { timeout: 20000, interval: 500 });
 		});
 	});
 });

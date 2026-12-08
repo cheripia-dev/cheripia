@@ -12,6 +12,7 @@ import type {
 	ChannelsRepository,
 	DriveFilesRepository,
 	FollowingsRepository,
+	FollowRequestsRepository,
 	MiDriveFile,
 	MiNote,
 	NotesRepository,
@@ -34,6 +35,8 @@ export class ChannelEntityService {
 		private channelsRepository: ChannelsRepository,
 		@Inject(DI.followingsRepository)
 		private followingsRepository: FollowingsRepository,
+		@Inject(DI.followRequestsRepository)
+		private followRequestsRepository: FollowRequestsRepository,
 		@Inject(DI.channelFavoritesRepository)
 		private channelFavoritesRepository: ChannelFavoritesRepository,
 		@Inject(DI.channelMutingRepository)
@@ -61,6 +64,7 @@ export class ChannelEntityService {
 		opts?: {
 			bannerFiles?: Map<MiDriveFile['id'], MiDriveFile>;
 			followings?: Set<MiChannel['id']>;
+			followRequests?: Set<MiChannel['id']>;
 			favorites?: Set<MiChannel['id']>;
 			muting?: Set<MiChannel['id']>;
 			pinnedNotes?: Map<MiNote['id'], MiNote>;
@@ -85,15 +89,36 @@ export class ChannelEntityService {
 		}
 
 		let isFollowing = false;
+		let hasPendingFollowRequestFromYou = false;
 		let isFavorited = false;
 		let isMuting = false;
 		if (me) {
-			isFollowing = opts?.followings?.has(channel.id) ?? (channel.actorId == null ? false : await this.followingsRepository.exists({
-				where: {
-					followerId: me.id,
-					followeeId: channel.actorId,
-				},
-			}));
+			// cheripia: チャンネルのフォローはチャンネルアカウントのフォローとして処理されるため、
+			// フォローリクエストが保留中も isFollowing は true として返す (サードパーティとの互換性維持)。
+			// 保留中かどうかは hasPendingFollowRequestFromYou で判別する。
+			const followings = opts?.followings;
+			const followRequests = opts?.followRequests;
+
+			const isFollowed = followings != null
+				? followings.has(channel.id)
+				: (channel.actorId == null ? false : await this.followingsRepository.exists({
+					where: {
+						followerId: me.id,
+						followeeId: channel.actorId,
+					},
+				}));
+
+			const hasPendingRequest = followRequests != null
+				? followRequests.has(channel.id)
+				: (channel.actorId == null ? false : await this.followRequestsRepository.exists({
+					where: {
+						followerId: me.id,
+						followeeId: channel.actorId,
+					},
+				}));
+
+			isFollowing = isFollowed || hasPendingRequest;
+			hasPendingFollowRequestFromYou = hasPendingRequest;
 
 			isFavorited = opts?.favorites?.has(channel.id) ?? await this.channelFavoritesRepository.exists({
 				where: {
@@ -141,11 +166,13 @@ export class ChannelEntityService {
 			isSensitive: channel.isSensitive,
 			host: channel.host, //ローカルユーザーはnullリモートユーザーはstring
 			actorId: channel.actorId ?? undefined, //マイグレすると無い事がある
+			isLocked: channel.actor?.isLocked ?? false, //cheripia: チャンネルアカウントのフォロー承認制
 
 			...(me ? {
 				isFollowing,
 				isFavorited,
 				isMuting,
+				hasPendingFollowRequestFromYou, //cheripia: フォロー申請中かどうか
 				hasUnreadNote: false, // 後方互換性のため
 			} : {}),
 
@@ -178,24 +205,36 @@ export class ChannelEntityService {
 			})
 			.then(it => new Map(it.map(it => [it.id, it])));
 
-		const actors = await this.usersRepository
-			.findBy({
-				id: In(channels.map(it => it.actorId).filter(it => it != null)),
-			})
-			.then(it => new Map(it.map(it => [it.id, it])));
+		const actorIds = channels.map(it => it.actorId).filter(it => it != null);
+		// actorId -> channel.id の対応 (フォロー関係は MiUser 単位なのでチャンネル単位に変換する)
+		const actorIdToChannelId = new Map(channels.map(it => it.actorId ? [it.actorId, it.id] as [string, string] : null).filter(x => x != null));
 
-		const followings = me
+		const actors = actorIds.length > 0
+			? await this.usersRepository
+				.findBy({
+					id: In(actorIds),
+				})
+				.then(it => new Map(it.map(it => [it.id, it])))
+			: new Map<MiUser['id'], MiUser>();
+
+		const followings = me && actorIds.length > 0
 			? await this.followingsRepository
 				.findBy({
 					followerId: me.id,
-					followeeId: In(channels.map(it => it.actorId)),
+					followeeId: In(actorIds),
 				})
-				.then(it => {
-					//itはフォローユーザー(MiUser同士の関係性)
-					//mapでMiChannelのMiUser.idをキーにMiChannel.idを得る
-					const map = new Map(channels.map(it => it.actorId ? [it.actorId, it.id] as [string, string] : null).filter(x => x != null));
-					return new Set(it.map(it => map.get(it.followeeId)).filter(x => x != null));
+				.then(it => new Set(it.map(it => actorIdToChannelId.get(it.followeeId)).filter(x => x != null)))
+			: new Set<MiChannel['id']>();
+
+		// cheripia: チャンネルのフォローはチャンネルアカウントのフォローとして処理されるため、
+		// pack 側で isFollowing に加算する用の申請中集合を別に持つ
+		const followRequests = me && actorIds.length > 0
+			? await this.followRequestsRepository
+				.findBy({
+					followerId: me.id,
+					followeeId: In(actorIds),
 				})
+				.then(it => new Set(it.map(it => actorIdToChannelId.get(it.followeeId)).filter(x => x != null)))
 			: new Set<MiChannel['id']>();
 
 		const favorites = me
@@ -228,6 +267,7 @@ export class ChannelEntityService {
 			bannerFiles,
 			actors,
 			followings,
+			followRequests,
 			favorites,
 			muting,
 			pinnedNotes,

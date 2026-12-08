@@ -16,6 +16,20 @@ function sleep(ms: number) {
 	return new Promise(resolve => window.setTimeout(resolve, ms));
 }
 
+const mswParameters = {
+	handlers: [
+		...commonHandlers,
+		http.post('/api/channels/follow', async ({ request }) => {
+			action('POST /api/channels/follow')(await request.json());
+			return HttpResponse.json({});
+		}),
+		http.post('/api/channels/unfollow', async ({ request }) => {
+			action('POST /api/channels/unfollow')(await request.json());
+			return HttpResponse.json({});
+		}),
+	],
+};
+
 export const Default = {
 	render(args) {
 		return {
@@ -47,23 +61,60 @@ export const Default = {
 		await expect(buttonElement).toHaveTextContent(i18n.ts.follow);
 		await userEvent.click(buttonElement);
 		await sleep(1000);
-		await expect(buttonElement).toHaveTextContent(i18n.ts.unfollow);
-		await userEvent.click(buttonElement);
+		// cheripia: ローカルのチャンネルはフォロー申請を介さず即フォロー中になる
+		await expect(buttonElement).toHaveTextContent(i18n.ts.youFollowing);
 	},
 	parameters: {
 		layout: 'centered',
-		msw: {
-			handlers: [
-				...commonHandlers,
-				http.post('/api/channels/follow', async ({ request }) => {
-					action('POST /api/channels/follow')(await request.json());
-					return HttpResponse.json({});
-				}),
-				http.post('/api/channels/unfollow', async ({ request }) => {
-					action('POST /api/channels/unfollow')(await request.json());
-					return HttpResponse.json({});
-				}),
-			],
+		msw: mswParameters,
+	},
+} satisfies StoryObj<typeof MkChannelFollowButton>;
+
+export const RequestPending = {
+	render: Default.render,
+	args: {
+		// cheripia: リモートチャンネルのフォローは承認待ちのリクエストとして扱われる
+		channel: {
+			...channel('remotechannel', 'Remote Channel'),
+			host: 'remote.example.com',
+			actorId: 'somechannelactorid',
+			isFollowing: true,
+			isLocked: true,
+			hasPendingFollowRequestFromYou: true,
 		},
+		full: true,
+	},
+	async play({ canvasElement }) {
+		const canvas = within(canvasElement);
+		const buttonElement = canvas.getByRole<HTMLButtonElement>('button');
+		await expect(buttonElement).toHaveTextContent(i18n.ts.followRequestPending);
+	},
+	parameters: {
+		layout: 'centered',
+		msw: mswParameters,
+	},
+} satisfies StoryObj<typeof MkChannelFollowButton>;
+
+export const Locked = {
+	render: Default.render,
+	args: {
+		channel: {
+			...channel('lockedchannel', 'Locked Channel'),
+			host: 'remote.example.com',
+			actorId: 'somechannelactorid',
+			isFollowing: false,
+			isLocked: true,
+			hasPendingFollowRequestFromYou: false,
+		},
+		full: true,
+	},
+	async play({ canvasElement }) {
+		const canvas = within(canvasElement);
+		const buttonElement = canvas.getByRole<HTMLButtonElement>('button');
+		await expect(buttonElement).toHaveTextContent(i18n.ts.followRequest);
+	},
+	parameters: {
+		layout: 'centered',
+		msw: mswParameters,
 	},
 } satisfies StoryObj<typeof MkChannelFollowButton>;

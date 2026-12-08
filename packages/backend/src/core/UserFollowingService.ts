@@ -239,17 +239,6 @@ export class UserFollowingService implements OnModuleInit {
 
 		await this.insertFollowingDoc(followee, follower, silent, withReplies, requestId ?? null);
 
-		if (this.userEntityService.isLocalUser(follower)) {
-			//followeeがチャンネルでfollowerがユーザー
-			const targetChannel = followee.channelId ? await this.channelsRepository.findOneBy({ id: followee.channelId }) : null;
-			if (targetChannel) {
-				this.globalEventService.publishInternalEvent('followChannel', {
-					userId: follower.id,
-					channelId: targetChannel.id,
-				});
-			}
-		}
-
 		if (this.userEntityService.isRemoteUser(follower) && this.userEntityService.isLocalUser(followee)) {
 			this.deliverAccept(follower, followee, requestId);
 		}
@@ -327,6 +316,16 @@ export class UserFollowingService implements OnModuleInit {
 			this.usersRepository.findOneByOrFail({ id: followee.id }),
 			this.usersRepository.findOneByOrFail({ id: follower.id }),
 		]);
+
+		// cheripia: followeeがチャンネルアカウントでfollowerがローカルユーザーなら
+		// チャンネルのフォロー状況キャッシュを更新する。
+		// フォローリクエストの承認 (acceptFollowRequest) もここを通るため、ここで発行する。
+		if (followeeUser.channelId && this.userEntityService.isLocalUser(follower)) {
+			this.globalEventService.publishInternalEvent('followChannel', {
+				userId: follower.id,
+				channelId: followeeUser.channelId,
+			});
+		}
 
 		// Neither followee nor follower has moved.
 		if (!followeeUser.movedToUri && !followerUser.movedToUri) {
@@ -784,6 +783,15 @@ export class UserFollowingService implements OnModuleInit {
 		if (!following || !following.followee || !following.follower) return;
 
 		await this.followingsRepository.delete(following.id);
+
+		// cheripia: リモートチャンネルからのRejectなど、followingsから直接レコードが消える経路でも
+		// チャンネルのフォロー状況キャッシュを更新する
+		if (following.followee.channelId && this.userEntityService.isLocalUser(following.follower)) {
+			this.globalEventService.publishInternalEvent('unfollowChannel', {
+				userId: following.follower.id,
+				channelId: following.followee.channelId,
+			});
+		}
 
 		this.decrementFollowing(following.follower, following.followee);
 	}
