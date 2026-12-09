@@ -29,7 +29,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</MkPagination>
 	</section>
 
-	<MkRemoteCaution v-if="remoteUrl != null" :href="remoteUrl" class="warn" :class="$style.remote_caution"/>
+	<MkRemoteCaution v-if="remoteUrl != null" :href="remoteUrl"/>
 
 	<section class="_gaps">
 		<div :class="$style.sectionTitle"><i class="ti ti-users ti-fw"></i><span>{{ i18n.ts.members }}</span></div>
@@ -59,13 +59,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 </template>
 
 <script lang="ts" setup>
-import { computed, markRaw } from 'vue';
+import { computed, markRaw, ref, watch } from 'vue';
 import * as Misskey from 'misskey-js';
 import { acct, userPage } from '@@/js/user.js';
 import MkRemoteCaution from '@/components/MkRemoteCaution.vue';
 import MkPagination from '@/components/MkPagination.vue';
 import MkButton from '@/components/MkButton.vue';
 import * as os from '@/os.js';
+import { misskeyApi } from '@/utility/misskey-api.js';
 import { i18n } from '@/i18n.js';
 import { $i, iAmModerator } from '@/i.js';
 import { Paginator } from '@/utility/paginator.js';
@@ -79,6 +80,20 @@ const canManage = computed(() => {
 	if ($i == null) return false;
 	return $i.id === props.channel.userId || iAmModerator;
 });
+
+// リモートチャンネルのメンバー情報は不完全なため、リモートインスタンス上のチャンネルアクターのプロフィールページへのリンクを出す
+// 取得に失敗した場合は補助機能なのでリンクを出さないままにする (リトライしない)
+const remoteUrl = ref<string | null>(null);
+
+watch([() => props.channel.host, () => props.channel.actorId], async ([host, actorId], _old, onCleanup) => {
+	remoteUrl.value = null;
+	if (host == null || actorId == null) return;
+	let canceled = false;
+	onCleanup(() => { canceled = true; });
+	const actor = await misskeyApi('users/show', { userId: actorId }).catch(() => null);
+	if (canceled) return;
+	remoteUrl.value = actor?.url ?? actor?.uri ?? null;
+}, { immediate: true });
 
 const requestsPaginator = markRaw(new Paginator('channels/members/requests', {
 	limit: 10,
