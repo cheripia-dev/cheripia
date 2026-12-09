@@ -10,6 +10,7 @@ on:
       # for permissions
       - packages/misskey-js/**
       - .github/workflows/test-backend.yml
+      - .github/workflows/prepare-node-versions.yml
       - .github/misskey/test.yml
   pull_request:
     branches-ignore:
@@ -19,12 +20,17 @@ on:
       # for permissions
       - packages/misskey-js/**
       - .github/workflows/test-backend.yml
+      - .github/workflows/prepare-node-versions.yml
       - .github/misskey/test.yml
   workflow_dispatch:
 
 jobs:
+  prepare:
+    uses: ./.github/workflows/prepare-node-versions.yml
+
   unit:
-    name: Unit tests (backend / ${{ matrix.target }})
+    needs: prepare
+    name: Unit tests (${{ matrix.target }} / node${{ fromJSON(needs.prepare.outputs['node-majors'])[matrix.node-label] }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -32,18 +38,22 @@ jobs:
         include:
           # カバレッジの収集は実行時間が伸びるので、メインのNodeバージョンでのみ行う
           - node-version-file: .node-version
+            node-label: node-main
             target: upstream
             script: test-and-coverage:unit:upstream
             coverage: true
           - node-version-file: .node-version
+            node-label: node-main
             target: cheripia
             script: test-and-coverage:unit:cheripia
             coverage: true
           - node-version-file: .github/min.node-version
+            node-label: node-min
             target: upstream
             script: test:unit:upstream
             coverage: false
           - node-version-file: .github/min.node-version
+            node-label: node-min
             target: cheripia
             script: test:unit:cheripia
             coverage: false
@@ -101,7 +111,8 @@ jobs:
         flags: backend-unit-${{ matrix.target }}
 
   e2e:
-    name: E2E tests (backend / ${{ matrix.target }})
+    needs: prepare
+    name: E2E tests (${{ matrix.target }} / node${{ fromJSON(needs.prepare.outputs['node-majors'])[matrix.node-label] }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -109,18 +120,22 @@ jobs:
         include:
           # カバレッジの収集は実行時間が伸びるので、メインのNodeバージョンでのみ行う
           - node-version-file: .node-version
+            node-label: node-main
             target: upstream
             script: test-and-coverage:e2e:upstream
             coverage: true
           - node-version-file: .node-version
+            node-label: node-main
             target: cheripia
             script: test-and-coverage:e2e:cheripia
             coverage: true
           - node-version-file: .github/min.node-version
+            node-label: node-min
             target: upstream
             script: test:e2e:upstream
             coverage: false
           - node-version-file: .github/min.node-version
+            node-label: node-min
             target: cheripia
             script: test:e2e:cheripia
             coverage: false
@@ -167,13 +182,16 @@ jobs:
           flags: backend-e2e-${{ matrix.target }}
 
   migration:
-    name: Migration tests (backend)
+    needs: prepare
+    name: Migration tests (node${{ fromJSON(needs.prepare.outputs['node-majors'])[matrix.node-label] }})
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node-version-file:
-          - .node-version
-          #- .github/min.node-version
+        include:
+          - node-version-file: .node-version
+            node-label: node-main
+          # - node-version-file: .github/min.node-version
+          #   node-label: node-min
 
     services:
       postgres:
@@ -208,14 +226,17 @@ jobs:
         run: MISSKEY_CONFIG_YML=test.yml pnpm --filter backend check-migrations
 
   object-storage-e2e:
-    name: Object storage E2E tests (backend)
+    needs: prepare
+    name: Object storage E2E tests (node${{ fromJSON(needs.prepare.outputs['node-majors'])[matrix.node-label] }})
     runs-on: ubuntu-latest
 
     strategy:
       matrix:
-        node-version-file:
-          - .node-version
-          - .github/min.node-version
+        include:
+          - node-version-file: .node-version
+            node-label: node-main
+          - node-version-file: .github/min.node-version
+            node-label: node-min
 
     services:
       postgres:
@@ -267,13 +288,17 @@ jobs:
           files: ./packages/backend/coverage/coverage-final.json
 
   opensearch-e2e:
+    needs: prepare
+    name: OpenSearch E2E tests (node${{ fromJSON(needs.prepare.outputs['node-majors'])[matrix.node-label] }})
     runs-on: ubuntu-latest
 
     strategy:
       matrix:
-        node-version-file:
-          - .node-version
-          - .github/min.node-version
+        include:
+          - node-version-file: .node-version
+            node-label: node-main
+          - node-version-file: .github/min.node-version
+            node-label: node-min
 
     services:
       postgres:
