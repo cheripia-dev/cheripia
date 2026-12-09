@@ -9,6 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vit
 import { Test } from '@nestjs/testing';
 import { GlobalModule } from '@/GlobalModule.js';
 import { CoreModule } from '@/core/CoreModule.js';
+import type { MiLocalUser } from '@/models/User.js';
 import { DI } from '@/di-symbols.js';
 import type {
 	ChannelsRepository,
@@ -75,7 +76,7 @@ describe('channels/update', () => {
 		isModerator: vi.fn(),
 	};
 
-	let me: MiUser;
+	let me: MiLocalUser;
 	let actor: MiUser;
 	let channel: MiChannel;
 	let banner: MiDriveFile;
@@ -214,7 +215,7 @@ describe('channels/update', () => {
 		userFollowingService.acceptAllFollowRequests.mockResolvedValue(undefined);
 		accountUpdateService.publishToFollowers.mockImplementation(() => {});
 
-		me = await createUser();
+		me = await createUser() as MiLocalUser;
 		actor = await createUser();
 		channel = await createChannel();
 		banner = await createDriveFile();
