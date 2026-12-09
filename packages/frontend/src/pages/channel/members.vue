@@ -29,6 +29,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</MkPagination>
 	</section>
 
+	<MkRemoteCaution v-if="remoteUrl != null" :href="remoteUrl" class="warn" :class="$style.remote_caution"/>
+
 	<section class="_gaps">
 		<div :class="$style.sectionTitle"><i class="ti ti-users ti-fw"></i><span>{{ i18n.ts.members }}</span></div>
 		<!-- actorId が無い旧チャンネルはメンバーが存在しないのと同じなので API を呼ばず空を表示する -->
@@ -60,6 +62,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 import { computed, markRaw } from 'vue';
 import * as Misskey from 'misskey-js';
 import { acct, userPage } from '@@/js/user.js';
+import MkRemoteCaution from '@/components/MkRemoteCaution.vue';
 import MkPagination from '@/components/MkPagination.vue';
 import MkButton from '@/components/MkButton.vue';
 import * as os from '@/os.js';
