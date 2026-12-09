@@ -5,9 +5,10 @@
 
 import { Inject, Injectable } from '@nestjs/common';
 import * as mfm from 'mfm-js';
-import { In } from 'typeorm';
+import { In, DataSource } from 'typeorm';
 import { Endpoint } from '@/server/api/endpoint-base.js';
-import type { DriveFilesRepository, ChannelsRepository, UsersRepository, NotesRepository, UserNotePiningsRepository, UserProfilesRepository, MiUser } from '@/models/_.js';
+import type { DriveFilesRepository, ChannelsRepository, UsersRepository, NotesRepository, UserNotePiningsRepository, UserProfilesRepository } from '@/models/_.js';
+import { MiChannel, MiUser } from '@/models/_.js';
 import { ChannelEntityService } from '@/core/entities/ChannelEntityService.js';
 import { DI } from '@/di-symbols.js';
 import { RoleService } from '@/core/RoleService.js';
@@ -124,6 +125,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private userNotePiningsRepository: UserNotePiningsRepository,
 		@Inject(DI.userProfilesRepository)
 		private userProfilesRepository: UserProfilesRepository,
+		@Inject(DI.db)
+		private db: DataSource,
 
 		private channelEntityService: ChannelEntityService,
 		private notePiningService: NotePiningService,
@@ -303,11 +306,11 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 							await transactionalEntityManager.update(MiUser, channel.actorId, updates);
 						}
 						if (Object.keys(channelUpdates).length > 0) {
-							await transactionalEntityManager.update(MiChannels, channel.id, channelUpdates);
+							await transactionalEntityManager.update(MiChannel, channel.id, channelUpdates);
 						}
 					});
 				}
-				if (Object.keys(updates).length > 0) {
+				if (Object.keys(updates).length > 0 && channel.actorId) {
 					this.globalEventService.publishInternalEvent('localUserUpdated', { id: channel.actorId });
 				}
 				if (channel.actorId) {
