@@ -4,7 +4,7 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
-import type { ChannelsRepository, UsersRepository } from '@/models/_.js';
+import type { ChannelsRepository, FollowRequestsRepository, UsersRepository } from '@/models/_.js';
 import type { MiLocalUser } from '@/models/User.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { GetterService } from '@/server/api/GetterService.js';
@@ -64,6 +64,9 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		@Inject(DI.usersRepository)
 		private usersRepository: UsersRepository,
 
+		@Inject(DI.followRequestsRepository)
+		private followRequestsRepository: FollowRequestsRepository,
+
 		private getterService: GetterService,
 		private userFollowingService: UserFollowingService,
 		private roleService: RoleService,
@@ -94,7 +97,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			});
 
 			const request = await this.followRequestsRepository.findOneBy({
-				followeeId: followee.id,
+				followeeId: actor.id,
 				followerId: follower.id,
 			});
 
