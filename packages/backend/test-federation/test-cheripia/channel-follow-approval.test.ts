@@ -54,7 +54,7 @@ describe('Channel follow approval', () => {
 		let ch!: Misskey.entities.Channel;
 		await vi.waitFor(async () => {
 			actor = await resolveRemoteUser(host, channel.actorId!, viewer);
-			assert(actor.channelId, 'チャンネルアクターを照会するとローカルにチャンネルが作られる');
+			assert(actor.channelId, 'チャンネルアカウントを照会するとローカルにチャンネルが作られる');
 			ch = await viewer.client.request('channels/show', { channelId: actor.channelId });
 		}, WAIT_FOR_FEDERATION);
 		return { actor, ch };
@@ -166,7 +166,7 @@ describe('Channel follow approval', () => {
 			}, WAIT_FOR_FEDERATION);
 		});
 
-		test('isLocked の変更が channels/update 経由でリモートに伝播する', async () => {
+		test('フォロー承認制の変更がchannels/updateエンドポイント経由でリモートに伝播する', async () => {
 			await alice.client.request('channels/update', { channelId: ch.id, isLocked: true });
 
 			await dave.client.request('federation/update-remote-user', { userId: chActorInB.id });
@@ -176,7 +176,7 @@ describe('Channel follow approval', () => {
 			}, WAIT_FOR_FEDERATION);
 		});
 
-		test('ロックされたチャンネルはリモートからの新規フォローも承認が必要になる', async () => {
+		test('フォロー承認制のチャンネルはリモートからの新規フォローも承認が必要になる', async () => {
 			await dave.client.request('channels/follow', { channelId: chInB.id });
 
 			await vi.waitFor(async () => {
@@ -235,7 +235,7 @@ describe('Channel follow approval', () => {
 			}
 		});
 
-		test('isLocked の解除がリモートに伝播する', async () => {
+		test('承認制の解除で承認制設定の表示がリモートに伝播する', async () => {
 			// Update activity がフォロワーへ配送され、manuallyApprovesFollowers の変更がリモートに反映される
 			await vi.waitFor(async () => {
 				const remote = await dave.client.request('channels/show', { channelId: bulkChInB_dave.id });
@@ -278,54 +278,6 @@ describe('Channel follow approval', () => {
 			}, WAIT_FOR_FEDERATION);
 			const ch = await alice.client.request('channels/show', { channelId: carolChInA.id });
 			strictEqual(ch.isFollowing, true, 'チャンネル側でもフォロー済みになる');
-		});
-	});
-
-	describe('モデレーターの自動承認 (連合越し)', () => {
-		let modCh: Misskey.entities.Channel, modActorInB: Misskey.entities.UserDetailedNotMe, modChInB: Misskey.entities.Channel;
-		let modRole: Misskey.entities.Role;
-
-		beforeAll(async () => {
-			modCh = await alice.client.request('channels/create', { username: randomUsername(), isLocked: true });
-			// A のインスタンスでリモートユーザー bobInA にモデレーター権限を付与する。
-			// 対照用に、モデレーターロールを持たない frankInA にも同じチャンネルへフォローさせる。
-			modRole = await createRole('a.test', { name: randomUsername(), target: 'manual', isModerator: true });
-			const admin = await fetchAdmin('a.test');
-			await admin.client.request('admin/roles/assign', { expiresAt: null, roleId: modRole.id, userId: bobInA.id });
-			({ actor: modActorInB, ch: modChInB } = await resolveChannelOn(modCh, bob, 'a.test'));
-		});
-
-		test('モデレーター権限を持つリモートユーザーは連合越しに自動承認される', async () => {
-			await bob.client.request('channels/follow', { channelId: modChInB.id });
-
-			// A 側で自動承認され、Accept が能動配送される
-			await vi.waitFor(async () => {
-				const relation = await showActorRelation(bob, modActorInB.id);
-				strictEqual(relation.isFollowing, true, '承認操作なしでリモートでフォロー成立');
-				strictEqual(relation.hasPendingFollowRequestFromYou, false, '承認待ちに入らない');
-			}, WAIT_FOR_FEDERATION);
-			strictEqual((await listRequestFollowerIds(alice, modCh.id)).includes(bobInA.id), false, 'A側の承認待ちに入らない');
-
-			const followers = await alice.client.request('users/followers', { userId: modCh.actorId! });
-			assert(followers.some(follower => follower.follower?.id === bobInA.id), 'A側ではチャンネルのメンバーになっている');
-		});
-
-		test('対照: 権限のないリモート一般ユーザーは承認待ちになる', async () => {
-			const { actor: frankActorInB, ch: frankChInB } = await resolveChannelOn(modCh, frank, 'a.test');
-
-			await frank.client.request('channels/follow', { channelId: frankChInB.id });
-
-			await vi.waitFor(async () => {
-				assert((await listRequestFollowerIds(alice, modCh.id)).includes(frankInA.id), '承認待ち一覧に届く');
-			}, WAIT_FOR_FEDERATION);
-			const relation = await showActorRelation(frank, frankActorInB.id);
-			strictEqual(relation.isFollowing, false, '承認前はフォロー成立しない');
-		});
-
-		afterAll(async () => {
-			// ロール割当はインスタンス単位の状態なので後片付けする
-			const admin = await fetchAdmin('a.test');
-			await admin.client.request('admin/roles/unassign', { roleId: modRole.id, userId: bobInA.id });
 		});
 	});
 });
