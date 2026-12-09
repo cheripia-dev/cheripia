@@ -529,6 +529,44 @@ describe('AvatarDecorationService', () => {
 			expect(after.name).toBe('ap name');
 			expect(after.remoteId).toBe('legacy-remote-id');
 		});
+
+		test('name/description/item.idにNUL(U+0000)を含む項目も例外にせず、NULを除去して取り込む', async () => {
+			// PostgreSQLはtext/varcharにNULを保存できないため、NULをそのまま渡すとINSERT/UPDATEが
+			// 例外になり、そのアクター全体の取り込みが毎回失敗する(修正前の挙動)
+			const host = uniqueHost();
+			const user = await createRemoteUser(host);
+			const decorationsUri = `${user.uri}/collections/decorations`;
+			const item = decorationItem(host, {
+				id: `https://${host}/decorations/nul\u0000id`,
+				name: 'na\u0000me',
+				summary: 'deco summary',
+				image: {
+					type: 'Image',
+					url: `https://${host}/files/nul-name.png`,
+					name: 'image\u0000name',
+					summary: 'summary\u0000tail',
+				},
+			});
+
+			resolver.register(decorationsUri, {
+				id: decorationsUri,
+				type: 'OrderedCollection',
+				orderedItems: [item],
+			});
+
+			const result = await avatarDecorationService.remoteDecorationsFromAp({ ...user, decorationsUri }, resolver);
+			expect(result).toBe('ok');
+
+			const updated = await usersRepository.findOneByOrFail({ id: user.id });
+			expect(updated.avatarDecorations).toHaveLength(1);
+
+			const decorations = await avatarDecorationsRepository.findBy({ host });
+			expect(decorations).toHaveLength(1);
+			expect(decorations[0]!.name).toBe('imagename');
+			expect(decorations[0]!.description).toBe('summarytail');
+			// item.idのNULは保存できないためremoteIdなしで保存する
+			expect(decorations[0]!.remoteId).toBeNull();
+		});
 	});
 
 	describe('remoteDecorationsFromApの定義行重複排除', () => {
@@ -1018,6 +1056,32 @@ describe('AvatarDecorationService', () => {
 				expect(members).toEqual(expect.arrayContaining([host1, host2]));
 			} finally {
 				deleteSpy.mockRestore();
+				await redisClient.del(cleanupKey);
+			}
+		});
+
+		test('advisory lockを別のセッションが保持している実行は、ヘルパーテーブルに触れずに0を返す(同時実行で参照集合を壊さない)', async () => {
+			await redisClient.del(cleanupKey);
+			const host = uniqueHost();
+			const orphanRow = await insertDecorationRow({ createdAt: oldTs, host });
+
+			// 別実行を模擬して、lockとヘルパーテーブル(参照id集合が空=全行が孤児候補)を掴んだままのセッションを作る
+			const holder = db.createQueryRunner();
+			try {
+				expect((await holder.query('SELECT pg_try_advisory_lock(740000001, 740000002) AS "acquired"'))[0]!.acquired).toBe(true);
+				await holder.query('DROP TABLE IF EXISTS "gc_avatar_decoration_referenced_ids"');
+				await holder.query('CREATE UNLOGGED TABLE "gc_avatar_decoration_referenced_ids" (id text PRIMARY KEY)');
+
+				await redisClient.sadd(cleanupKey, host);
+				const deletedCount = await avatarDecorationService.cleanUnusedRemoteDecorations();
+				expect(deletedCount).toBe(0);
+				// 参照集合を空のままDROP/CREATEして孤児判定していたら、この行は削除されていた
+				expect(await avatarDecorationsRepository.exists({ where: { id: orphanRow.id } })).toBe(true);
+				expect(await holder.query('SELECT COUNT(*)::int AS "count" FROM "gc_avatar_decoration_referenced_ids"')).toEqual([{ count: 0 }]);
+			} finally {
+				await holder.query('DROP TABLE IF EXISTS "gc_avatar_decoration_referenced_ids"').catch(() => {});
+				await holder.query('SELECT pg_advisory_unlock(740000001, 740000002)').catch(() => {});
+				await holder.release();
 				await redisClient.del(cleanupKey);
 			}
 		});

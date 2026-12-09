@@ -25,8 +25,8 @@ export class AvatarDecorationHostRawUrlUniqueIndexCreate1795698643579 {
     // CREATE UNIQUE INDEX CONCURRENTLYはトランザクション内で実行できないため、
     // フラグ有効時はこのmigrationにtransactionを張らない。
     // フラグ無効時は(migrationsTransactionMode='all'の既定)前のmigration
-    // (1795147371786-AvatarDecorationHostRawUrlUniqueIndex.js)と単一トランザクションを共有し、
-    // 整理とインデックス作成の間に書き込みが入らない
+    // (1795147371786-AvatarDecorationHostRawUrlUniqueIndex.js)と単一トランザクションを共有するが、
+    // その共有トランザクションは他のセッションの書き込みを止めないのでup()で自前にロックを取る
     transaction = isConcurrentIndexMigrationEnabled() ? false : undefined;
 
     /**
@@ -36,9 +36,18 @@ export class AvatarDecorationHostRawUrlUniqueIndexCreate1795698643579 {
         if (isConcurrentIndexMigrationEnabled()) {
             await this.upConcurrently(queryRunner);
         } else {
-            // 前のmigrationで重複が整理済みで、同じトランザクションのためこの時点で重複は存在しない。
+            // 前のmigrationで重複が整理済みだが、CREATE UNIQUE INDEXはトランザクション内で
+            // 他のセッションのINSERTを待つ一方で、整理はそれより前のスナップショットを読む。
+            // そのため整理からインデックス作成までの窓で古いプロセス(ローリングデプロイ中)が挿入した
+            // 重複行は23505になり、migrationsTransactionMode='all'(既定)ではmigration全体がロールバックする。
+            // 窓を埋めるためSHARE ROW EXCLUSIVE lockでこのトランザクション以降のINSERT/UPDATEを止め、
+            // 同じトランザクション内で整理をもう一度(冪等)実行してから作成する。
+            // この経路はCREATE UNIQUE INDEXで書き込みを止めるので、lockによる待ち行列は実質同じ区間にある。
             // 旧形式のインデックス(host, rawUrl)が残っている環境があれば置き換える
             await queryRunner.query(`DROP INDEX IF EXISTS "${INDEX_NAME}"`);
+            await queryRunner.query(`SET LOCAL statement_timeout = 0`);
+            await queryRunner.query(`LOCK TABLE "${TABLE_NAME}" IN SHARE ROW EXCLUSIVE MODE`);
+            await this.deduplicateByHostAndRawUrl(queryRunner);
             await queryRunner.query(`CREATE UNIQUE INDEX "${INDEX_NAME}" ON "${TABLE_NAME}" ("host", md5("rawUrl"))`);
         }
     }
@@ -128,6 +137,9 @@ export class AvatarDecorationHostRawUrlUniqueIndexCreate1795698643579 {
         // window関数ならテーブルを1回スキャンしながら(host, md5(rawUrl))ごとの最小idを求められる。
         // ON COMMIT DROPでトランザクションのコミット時に消える
         await queryRunner.query(`SET LOCAL statement_timeout = 0`);
+        // 同じトランザクション内で前のmigration(thisファイルの呼び出し元)が作ったTEMP TABLEは
+        // コミット時まで残っているので、再実行の前に消す(無い場合は何も起きない)
+        await queryRunner.query(`DROP TABLE IF EXISTS "tmp_avatar_decoration_dupe_pairs"`);
         await queryRunner.query(`
             CREATE TEMP TABLE "tmp_avatar_decoration_dupe_pairs" ON COMMIT DROP AS
             SELECT "id" AS "dupe_id", "keep_id"

@@ -96,6 +96,13 @@ const REMOTE_DECORATION_CLEANUP_MAX_BATCHES_PER_HOST = 20;
 const CLEANUP_REFERENCED_IDS_TABLE = 'gc_avatar_decoration_referenced_ids';
 const NOT_REFERENCED_BY_HELPER_SQL = `NOT EXISTS (SELECT 1 FROM "${CLEANUP_REFERENCED_IDS_TABLE}" r WHERE r.id = decoration."id")`;
 
+// 上記ヘルパーテーブルはpublicスキーマの固定名なので、cleanジョブが同時実行されると後発のDROP/CREATEが
+// 先発の参照id集合を壊し、まだ参照されている定義行を孤児として削除し得る
+// (BullMQのstalled再配送、admin/queue/retry-jobで失敗したcleanを実行中のものと重ねた場合)。
+// pg_try_advisory_lock(key1, key2)のkey1はint32、key2はint32扱いなので符号の範囲内に収まる値を使っている
+const CLEANUP_ADVISORY_LOCK_KEY1 = 740_000_001;
+const CLEANUP_ADVISORY_LOCK_KEY2 = 740_000_002;
+
 // 参照id集合の展開はuser.idのキーセットページングでチャンク分割する。
 // 単一INSERTだと10万ユーザーで6.4秒かかり、プール接続のstatement_timeout(postgres.tsで10秒)に
 // ユーザー約16万規模で抵触しcleanジョブが落ち始める。2万ユーザー/チャンクなら
@@ -301,7 +308,9 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 		for (const avatarDecoration of userAvatarDecorations) {
 			if (typeof avatarDecoration !== 'object' || avatarDecoration === null) continue;
 			const avatarDecorationId = avatarDecoration.id;
-			if (typeof avatarDecorationId !== 'string' || avatarDecorationId.length === 0 || avatarDecorationId.length > 32) continue;
+			// remoteIdはPostgreSQLのvarcharに保存するため、NULを含むidはここで除外する
+			// (保存するとINSERT/UPDATEが例外になり、このユーザーの取り込み全体が失敗する)
+			if (typeof avatarDecorationId !== 'string' || avatarDecorationId.length === 0 || avatarDecorationId.length > 32 || avatarDecorationId.includes('\u0000')) continue;
 			if (!isValidRemoteDecorationUrl(avatarDecoration.url)) continue;
 
 			const catalogEntry = allDecorationsMap.get(avatarDecorationId);
@@ -537,21 +546,25 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 			// 認証情報を流用される恐れがあるため、url カラム varchar(1024) 制約と併せ item ごと除外する
 			if (!isValidRemoteDecorationUrl(imageUrl)) continue;
 
+			// name/description はリモート配信の未信頼JSON。PostgreSQLのtext/varcharに保存できない
+			// NUL(U+0000)は旧API方式(remoteUserUpdate)と同じく除去してから保存する。
+			// NULを残したままのINSERT/UPDATEは例外になり、そのアクター全体の取り込みが毎回失敗する
 			const name = (typeof image === 'object' && typeof image.name === 'string' ? image.name : undefined) ??
 				(typeof item.name === 'string' ? item.name : undefined);
 			const description = (typeof image === 'object' && typeof image.summary === 'string' ? image.summary : undefined) ??
 				(typeof item.summary === 'string' ? item.summary : undefined);
 
 			// idが文字列idを持たない値(数値・配列等)の場合getApIdはthrowするためtryGetApIdで解決し、判定不能ならremoteIdなしで続行する
+			// remoteId(NULを含み得るitem.idの値)も、NULを含む場合はPostgreSQLに保存できないのでremoteIdなしで保存する
 			const apId = tryGetApId(item.id);
 
 			const decorationData = {
-				name: truncate(name, 256) ?? '',
-				description: truncate(description, 2048) ?? '',
+				name: truncate(name?.replaceAll('\u0000', ''), 256) ?? '',
+				description: truncate(description?.replaceAll('\u0000', ''), 2048) ?? '',
 				url: imageUrl,
 				rawUrl: imageUrl,
 				host: userHost,
-				remoteId: apId != null && apId.length <= 32 ? apId : null,
+				remoteId: apId != null && !apId.includes('\u0000') && apId.length <= 32 ? apId : null,
 			};
 
 			// 定義行の取得と作成は1つのヘルパー(createRemoteDecorationIfAbsent)で行う。
@@ -639,6 +652,8 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 	 * マーク済みホストが0件の実行では、参照id集合のmaterialize(ユーザーテーブルの全件スキャン)を行わずに終了する。
 	 * 参照判定は、実行開始時に1回だけ展開する参照id集合のヘルパーテーブル(UNLOGGED)に対する反対結合で行い、
 	 * (host, rawUrl)キーで同一hostの複数ユーザーに共有された定義行は、参照しているユーザーが1人でもいれば削除されない。
+	 * ヘルパーテーブルは固定名のpublicテーブルなので、セッション単位のadvisory lockで実行全体を排他し、
+	 * lockを取得できなかった実行(別のcleanが走っている)は何もしずに0を返す。
 	 * 参照id集合は実行開始時点のスナップショットなので、実行中に保持期間超の行が改めて参照された場合、参照された直後に
 	 * 削除され得る(窓は実行時間分。10万ユーザーで数秒)。削除されたidはuser.avatarDecorationsに残るが、
 	 * UserEntityServiceは存在しないidを黙って除外するため、影響は次回アクター更新までそのユーザーのデコレーションが
@@ -659,11 +674,21 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 
 		// 実行中に1回だけ参照id集合をmaterializeする。
 		// インライン副クエリだとユーザーテーブル全スキャンがクエリごとに再実行され大規模インスタンスで破綻する(定数コメントのベンチ参照)。
-		// 定期cleanジョブはキュー経由で同時実行されないため固定テーブル名で良いが、異常終了で残っても次の実行冒頭で作り直す
+		// ヘルパーテーブルは固定名なので、実行の先頭でセッション単位のadvisory lockを取り、
+		// すでに別のcleanがヘルパーテーブルを作っている場合は触らずに0を返す
 		const runner = this.db.createQueryRunner();
+		let locked = false;
+		// 固定名のヘルパーテーブルは前実行の残骸(異常終了)を冒頭のDROP/CREATEで作り直す。
+		// lockを取れずに終了する経路では、同時実行中の他実行のテーブルを壊さないようDROPしない
+		let ownsHelperTable = false;
 		// Redisからspopしたホストを覚えておき、途中で失敗したときはfinallyで未処理分をセットへ戻す
 		const requeueHosts: string[] = [];
 		try {
+			const lock = await runner.query(`SELECT pg_try_advisory_lock(${CLEANUP_ADVISORY_LOCK_KEY1}, ${CLEANUP_ADVISORY_LOCK_KEY2}) AS "acquired"`) as { acquired: boolean }[];
+			if (lock[0]?.acquired !== true) return 0;
+			locked = true;
+			ownsHelperTable = true;
+
 			await runner.query(`DROP TABLE IF EXISTS "${CLEANUP_REFERENCED_IDS_TABLE}"`);
 			await runner.query(`CREATE UNLOGGED TABLE "${CLEANUP_REFERENCED_IDS_TABLE}" (id text PRIMARY KEY)`);
 
@@ -760,7 +785,12 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 			if (requeueHosts.length > 0) {
 				await this.redisClient.sadd(CLEANUP_HOSTS_REDIS_KEY, ...requeueHosts).catch(() => {});
 			}
-			await runner.query(`DROP TABLE IF EXISTS "${CLEANUP_REFERENCED_IDS_TABLE}"`).catch(() => {});
+			if (ownsHelperTable) {
+				await runner.query(`DROP TABLE IF EXISTS "${CLEANUP_REFERENCED_IDS_TABLE}"`).catch(() => {});
+			}
+			if (locked) {
+				await runner.query(`SELECT pg_advisory_unlock(${CLEANUP_ADVISORY_LOCK_KEY1}, ${CLEANUP_ADVISORY_LOCK_KEY2})`).catch(() => {});
+			}
 			await runner.release();
 		}
 	}

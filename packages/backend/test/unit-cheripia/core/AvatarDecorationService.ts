@@ -269,6 +269,24 @@ describe('AvatarDecorationService', () => {
 			expect(insertedValues).toHaveLength(0);
 		});
 
+		test('NUL(U+0000)を含むremoteIdはスキップする(PostgreSQLのvarcharに保存できない)', async () => {
+			const { service, httpRequestService, insertedValues } = createService();
+
+			httpRequestService.send
+				.mockResolvedValueOnce(new Response(JSON.stringify({
+					avatarDecorations: [
+						{ id: 'nul\u0000id', url: 'https://remote.example/nul-id.png' },
+						{ id: 'valid-1', url: 'https://remote.example/ok.png' },
+					],
+				})))
+				.mockResolvedValueOnce(new Response(JSON.stringify([])));
+
+			await service.remoteUserUpdate({ id: 'user-1', username: 'alice', host: 'remote.example' } as any);
+
+			expect(insertedValues).toHaveLength(1);
+			expect(insertedValues[0]).toEqual(expect.objectContaining({ remoteId: 'valid-1' }));
+		});
+
 		test('カタログに存在しない decoration は name/description を空文字で保存する', async () => {
 			const { service, httpRequestService, insertedValues } = createService();
 
