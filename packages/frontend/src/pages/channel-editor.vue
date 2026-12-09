@@ -38,7 +38,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<template #label>{{ i18n.ts.sensitive }}</template>
 			</MkSwitch>
 
-			<MkSwitch v-if="channel == null || channel.host == null" v-model="isLocked">
+			<MkSwitch v-if="channel == null || (channel.actorId != null && channel.host == null)" v-model="isLocked">
 				<template #label>{{ i18n.ts.makeFollowManuallyApprove }}</template>
 			</MkSwitch>
 

@@ -38,6 +38,11 @@ export const meta = {
 			code: 'NO_SUCH_USER',
 			id: 'a8e3b5d7-9c14-4f26-8a70-5e2d7c9b1f63',
 		},
+		noFollowRequest: {
+			message: 'No follow request.',
+			code: 'NO_FOLLOW_REQUEST',
+			id: 'dc40e975-8e3c-4795-ba94-e47f3b30958d',
+		},
 	},
 } as const;
 
@@ -88,6 +93,14 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				throw err;
 			});
 
+			const request = await this.followRequestsRepository.findOneBy({
+				followeeId: followee.id,
+				followerId: follower.id,
+			});
+
+			if (request == null) {
+				throw new ApiError(meta.errors.noFollowRequest);
+			}
 			await this.userFollowingService.rejectFollowRequest(actor as MiLocalUser, follower);
 		});
 	}
