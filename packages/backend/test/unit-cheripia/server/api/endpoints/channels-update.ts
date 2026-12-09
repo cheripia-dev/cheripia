@@ -3,139 +3,247 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { beforeEach, describe, expect, test, vi } from 'vitest';
-import type { Mocked } from 'vitest';
-import type { ChannelsRepository, DriveFilesRepository, NotesRepository, UserNotePiningsRepository, UserProfilesRepository, UsersRepository } from '@/models/_.js';
-import type { MiChannel } from '@/models/Channel.js';
-import type { MiDriveFile } from '@/models/DriveFile.js';
-import type { MiLocalUser } from '@/models/User.js';
+process.env.NODE_ENV = 'test';
+
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { Test } from '@nestjs/testing';
+import type { TestingModule } from '@nestjs/testing';
+import { GlobalModule } from '@/GlobalModule.js';
+import { CoreModule } from '@/core/CoreModule.js';
+import { DI } from '@/di-symbols.js';
+import type {
+	ChannelsRepository,
+	DriveFilesRepository,
+	MiChannel,
+	MiDriveFile,
+	MiUser,
+	NotesRepository,
+	UserNotePiningsRepository,
+	UserProfilesRepository,
+	UsersRepository,
+} from '@/models/_.js';
 import type { Packed } from '@/misc/json-schema.js';
-import type { ChannelEntityService } from '@/core/entities/ChannelEntityService.js';
-import type { DriveFileEntityService } from '@/core/entities/DriveFileEntityService.js';
-import type { GlobalEventService } from '@/core/GlobalEventService.js';
-import type { HashtagService } from '@/core/HashtagService.js';
-import type { NotePiningService } from '@/core/NotePiningService.js';
-import type { RoleService } from '@/core/RoleService.js';
-import type { UserFollowingService } from '@/core/UserFollowingService.js';
-import type { AccountUpdateService } from '@/core/AccountUpdateService.js';
+import { AccountUpdateService } from '@/core/AccountUpdateService.js';
+import { ChannelEntityService } from '@/core/entities/ChannelEntityService.js';
+import { DriveFileEntityService } from '@/core/entities/DriveFileEntityService.js';
+import { GlobalEventService } from '@/core/GlobalEventService.js';
+import { HashtagService } from '@/core/HashtagService.js';
+import { IdService } from '@/core/IdService.js';
+import { NotePiningService } from '@/core/NotePiningService.js';
+import { RoleService } from '@/core/RoleService.js';
+import { UserFollowingService } from '@/core/UserFollowingService.js';
+import { secureRndstr } from '@/misc/secure-rndstr.js';
 import ChannelsUpdateEndpoint from '@/server/api/endpoints/channels/update.js';
 
 describe('channels/update', () => {
-	const me = { id: 'ownerid' } as MiLocalUser;
-	const channel = {
-		id: 'channelid',
-		userId: me.id,
-		host: null,
-		actorId: 'actorid',
-		bannerId: null,
-		pinnedNoteIds: [],
-	} as unknown as MiChannel;
-	const image = {
-		id: 'fileid',
-		userId: me.id,
-		type: 'image/png',
-		url: 'https://example.com/banner.png',
-		blurhash: 'hash',
-	} as MiDriveFile;
-	const actor = {
-		id: channel.actorId,
-		username: 'channel',
-		isLocked: false,
-	} as unknown as MiLocalUser;
-	const copiedImage = {
-		...image,
-		id: 'copiedfileid',
-		userId: channel.actorId,
-	} as MiDriveFile;
-
-	let channelsRepository: Mocked<ChannelsRepository>;
-	let driveFilesRepository: Mocked<DriveFilesRepository>;
-	let usersRepository: Mocked<UsersRepository>;
-	let channelEntityService: Mocked<ChannelEntityService>;
-	let driveFileEntityService: Mocked<DriveFileEntityService>;
-	let roleService: Mocked<RoleService>;
-	let userProfilesRepository: Mocked<UserProfilesRepository>;
-	let notePiningService: Mocked<NotePiningService>;
-	let userFollowingService: Mocked<UserFollowingService>;
-	let accountUpdateService: Mocked<AccountUpdateService>;
+	let app: TestingModule;
 	let endpoint: ChannelsUpdateEndpoint;
+	let idService: IdService;
 
-	beforeEach(() => {
-		channelsRepository = {
-			findOneBy: vi.fn().mockResolvedValue(channel),
-			update: vi.fn().mockResolvedValue(undefined),
-		} as unknown as Mocked<ChannelsRepository>;
-		driveFilesRepository = {
-			findOneBy: vi.fn().mockResolvedValue(image),
-		} as unknown as Mocked<DriveFilesRepository>;
-		usersRepository = {
-			findOneBy: vi.fn().mockResolvedValue(actor),
-			update: vi.fn().mockResolvedValue(undefined),
-		} as unknown as Mocked<UsersRepository>;
-		channelEntityService = {
-			reuploadFileAsChannelAccount: vi.fn().mockResolvedValue(null),
-			deleteChannelAccountFile: vi.fn().mockResolvedValue(undefined),
-			pack: vi.fn().mockResolvedValue({ id: channel.id, bannerId: null }),
-		} as unknown as Mocked<ChannelEntityService>;
-		driveFileEntityService = {
-			getPublicUrl: vi.fn().mockReturnValue(image.url),
-		} as unknown as Mocked<DriveFileEntityService>;
-		roleService = {
-			isModerator: vi.fn().mockResolvedValue(false),
-		} as unknown as Mocked<RoleService>;
-		userProfilesRepository = {
-			update: vi.fn().mockResolvedValue(undefined),
-		} as unknown as Mocked<UserProfilesRepository>;
-		notePiningService = {
-			addPinned: vi.fn().mockResolvedValue(undefined),
-			removePinned: vi.fn().mockResolvedValue(undefined),
-		} as unknown as Mocked<NotePiningService>;
-		userFollowingService = {
-			acceptAllFollowRequests: vi.fn().mockResolvedValue(undefined),
-		} as unknown as Mocked<UserFollowingService>;
-		accountUpdateService = {
-			publishToFollowers: vi.fn().mockResolvedValue(undefined),
-		} as unknown as Mocked<AccountUpdateService>;
+	let channelsRepository: ChannelsRepository;
+	let driveFilesRepository: DriveFilesRepository;
+	let notesRepository: NotesRepository;
+	let userNotePiningsRepository: UserNotePiningsRepository;
+	let userProfilesRepository: UserProfilesRepository;
+	let usersRepository: UsersRepository;
 
-		endpoint = new ChannelsUpdateEndpoint(
-			channelsRepository,
-			driveFilesRepository,
-			{ find: vi.fn().mockResolvedValue([{ id: 'newnoteid' }]) } as unknown as Mocked<NotesRepository>,
-			usersRepository,
-			{ find: vi.fn().mockResolvedValue([{ noteId: 'oldnoteid' }]) } as unknown as Mocked<UserNotePiningsRepository>,
-			userProfilesRepository,
-			channelEntityService,
-			notePiningService,
-			{ publishInternalEvent: vi.fn() } as unknown as Mocked<GlobalEventService>,
-			{ updateUsertags: vi.fn() } as unknown as Mocked<HashtagService>,
-			driveFileEntityService,
-			userFollowingService,
-			accountUpdateService,
-			roleService,
-		);
-	});
+	const channelEntityService = {
+		reuploadFileAsChannelAccount: vi.fn(),
+		deleteChannelAccountFile: vi.fn(),
+		pack: vi.fn(),
+	};
+	const driveFileEntityService = {
+		getPublicUrl: vi.fn(),
+	};
+	const globalEventService = {
+		publishInternalEvent: vi.fn(),
+	};
+	const hashtagService = {
+		updateUsertags: vi.fn(),
+	};
+	const notePiningService = {
+		addPinned: vi.fn(),
+		removePinned: vi.fn(),
+	};
+	const userFollowingService = {
+		acceptAllFollowRequests: vi.fn(),
+	};
+	const accountUpdateService = {
+		publishToFollowers: vi.fn(),
+	};
+	const roleService = {
+		isModerator: vi.fn(),
+	};
 
-	function exec(bannerId: string | null) {
-		return endpoint.exec({ channelId: channel.id, bannerId }, me, null, null);
+	let me: MiUser;
+	let actor: MiUser;
+	let channel: MiChannel;
+	let banner: MiDriveFile;
+
+	async function createUser(data: Partial<MiUser> = {}) {
+		const un = secureRndstr(16);
+		const user = await usersRepository
+			.insert({
+				id: idService.gen(),
+				username: un,
+				usernameLower: un.toLowerCase(),
+				...data,
+			})
+			.then(x => usersRepository.findOneByOrFail(x.identifiers[0]));
+
+		await userProfilesRepository.insert({
+			userId: user.id,
+		});
+
+		return user;
 	}
 
+	async function createChannel(data: Partial<MiChannel> = {}) {
+		return await channelsRepository
+			.insert({
+				id: idService.gen(),
+				userId: me.id,
+				actorId: actor.id,
+				name: 'test channel',
+				host: null,
+				...data,
+			})
+			.then(x => channelsRepository.findOneByOrFail(x.identifiers[0]));
+	}
+
+	async function createDriveFile(data: Partial<MiDriveFile> = {}) {
+		return await driveFilesRepository
+			.insert({
+				id: idService.gen(),
+				userId: me.id,
+				userHost: null,
+				md5: secureRndstr(32),
+				name: 'banner.png',
+				type: 'image/png',
+				size: 1,
+				comment: null,
+				blurhash: 'hash',
+				properties: {},
+				storedInternal: true,
+				url: 'https://example.com/banner.png',
+				thumbnailUrl: null,
+				webpublicUrl: null,
+				webpublicType: null,
+				accessKey: null,
+				thumbnailAccessKey: null,
+				webpublicAccessKey: null,
+				uri: null,
+				src: null,
+				folderId: null,
+				isSensitive: false,
+				maybeSensitive: false,
+				maybePorn: false,
+				isLink: false,
+				requestHeaders: null,
+				requestIp: null,
+				...data,
+			})
+			.then(x => driveFilesRepository.findOneByOrFail(x.identifiers[0]));
+	}
+
+	async function createNote(userId: MiUser['id']) {
+		return await notesRepository
+			.insert({
+				id: idService.gen(),
+				userId,
+				text: 'note',
+				visibility: 'public',
+				searchableBy: 'public',
+			})
+			.then(x => notesRepository.findOneByOrFail(x.identifiers[0]));
+	}
+
+	// reuploadFileAsChannelAccount の戻り値は実ファイルとして存在させる (bannerId/avatarId の外部キー制約対策)
+	async function createCopiedFile() {
+		return await createDriveFile({
+			userId: actor.id,
+			name: 'copied.png',
+			url: 'https://example.com/copied.png',
+		});
+	}
+
+	// DataSource を使う他のテストのスタイルに合わせるため、実際の DataSource (テスト用データベース) を使用し、外部連携を持つサービスのみをモック化する
+	beforeAll(async () => {
+		app = await Test.createTestingModule({
+			imports: [GlobalModule, CoreModule],
+			providers: [ChannelsUpdateEndpoint],
+		})
+			.overrideProvider(ChannelEntityService).useValue(channelEntityService as unknown as ChannelEntityService)
+			.overrideProvider(DriveFileEntityService).useValue(driveFileEntityService as unknown as DriveFileEntityService)
+			.overrideProvider(GlobalEventService).useValue(globalEventService as unknown as GlobalEventService)
+			.overrideProvider(HashtagService).useValue(hashtagService as unknown as HashtagService)
+			.overrideProvider(NotePiningService).useValue(notePiningService as unknown as NotePiningService)
+			.overrideProvider(UserFollowingService).useValue(userFollowingService as unknown as UserFollowingService)
+			.overrideProvider(AccountUpdateService).useValue(accountUpdateService as unknown as AccountUpdateService)
+			.overrideProvider(RoleService).useValue(roleService as unknown as RoleService)
+			.compile();
+		app.enableShutdownHooks();
+		await app.init();
+
+		endpoint = app.get(ChannelsUpdateEndpoint);
+		idService = app.get(IdService);
+		channelsRepository = app.get<ChannelsRepository>(DI.channelsRepository);
+		driveFilesRepository = app.get<DriveFilesRepository>(DI.driveFilesRepository);
+		notesRepository = app.get<NotesRepository>(DI.notesRepository);
+		userNotePiningsRepository = app.get<UserNotePiningsRepository>(DI.userNotePiningsRepository);
+		userProfilesRepository = app.get<UserProfilesRepository>(DI.userProfilesRepository);
+		usersRepository = app.get<UsersRepository>(DI.usersRepository);
+	}, 60000);
+
+	afterAll(async () => {
+		await app.close();
+	}, 60000);
+
+	// 各テストごとに新規ユーザー、チャンネル、ファイルの行を挿入する
+	beforeEach(async () => {
+		vi.resetAllMocks();
+		roleService.isModerator.mockResolvedValue(false);
+		channelEntityService.reuploadFileAsChannelAccount.mockResolvedValue(null);
+		channelEntityService.deleteChannelAccountFile.mockResolvedValue(undefined);
+		channelEntityService.pack.mockImplementation(async (id: string) => ({ id }) as Packed<'Channel'>);
+		driveFileEntityService.getPublicUrl.mockImplementation(({ file }: { file: MiDriveFile }) => file.url);
+		globalEventService.publishInternalEvent.mockImplementation(() => {});
+		hashtagService.updateUsertags.mockImplementation(() => {});
+		notePiningService.addPinned.mockResolvedValue(undefined);
+		notePiningService.removePinned.mockResolvedValue(undefined);
+		userFollowingService.acceptAllFollowRequests.mockResolvedValue(undefined);
+		accountUpdateService.publishToFollowers.mockImplementation(() => {});
+
+		me = await createUser();
+		actor = await createUser();
+		channel = await createChannel();
+		banner = await createDriveFile();
+	});
+
+	type ExecParams = Parameters<typeof endpoint.exec>[0];
+
+	function exec(params: Partial<Omit<ExecParams, 'channelId'>>) {
+		return endpoint.exec({ ...params, channelId: channel.id }, me, null, null);
+	}
+
+	// リポジトリ呼び出しのモックで判定するのではなく、トランザクション後のデータベース状態を確認する
+
 	test('rejects when the banner copy fails instead of reporting success', async () => {
-		await expect(exec(image.id)).rejects.toMatchObject({
+		await expect(exec({ bannerId: banner.id })).rejects.toMatchObject({
 			code: 'BANNER_REUPLOAD_FAILED',
 			kind: 'server',
 			httpStatusCode: 500,
 		});
-		expect(channelsRepository.update).not.toHaveBeenCalled();
+
+		const saved = await reloadChannel();
+		expect(saved.bannerId).toBeNull();
 		expect(channelEntityService.pack).not.toHaveBeenCalled();
 	});
 
 	test('rejects a non-image banner instead of silently ignoring it', async () => {
-		driveFilesRepository.findOneBy.mockResolvedValue({
-			...image,
-			type: 'text/plain',
-		} as MiDriveFile);
+		const textFile = await createDriveFile({ type: 'text/plain' });
 
-		await expect(exec(image.id)).rejects.toMatchObject({
+		await expect(exec({ bannerId: textFile.id })).rejects.toMatchObject({
 			code: 'BANNER_NOT_AN_IMAGE',
 			httpStatusCode: 400,
 		});
@@ -143,119 +251,173 @@ describe('channels/update', () => {
 	});
 
 	test('rejects when the icon copy fails instead of reporting success', async () => {
-		await expect(endpoint.exec({ channelId: channel.id, iconId: image.id }, me, null, null)).rejects.toMatchObject({
+		await expect(exec({ iconId: banner.id })).rejects.toMatchObject({
 			code: 'ICON_REUPLOAD_FAILED',
 			kind: 'server',
 			httpStatusCode: 500,
 		});
-		expect(channelsRepository.update).not.toHaveBeenCalled();
+
+		const savedActor = await reloadActor();
+		expect(savedActor.avatarId).toBeNull();
 		expect(channelEntityService.pack).not.toHaveBeenCalled();
 	});
 
 	test('cleans up the copied banner when the icon copy fails', async () => {
+		const copied = await createCopiedFile();
 		channelEntityService.reuploadFileAsChannelAccount
-			.mockResolvedValueOnce(copiedImage)
+			.mockResolvedValueOnce(copied)
 			.mockResolvedValueOnce(null);
 
-		await expect(endpoint.exec({ channelId: channel.id, bannerId: image.id, iconId: image.id }, me, null, null)).rejects.toMatchObject({
+		await expect(exec({ bannerId: banner.id, iconId: banner.id })).rejects.toMatchObject({
 			code: 'ICON_REUPLOAD_FAILED',
 		});
-		expect(channelEntityService.deleteChannelAccountFile).toHaveBeenCalledWith(copiedImage.id, channel.actorId);
-		expect(channelsRepository.update).not.toHaveBeenCalled();
+		expect(channelEntityService.deleteChannelAccountFile).toHaveBeenCalledWith(copied.id, actor.id);
+
+		const saved = await reloadChannel();
+		expect(saved.bannerId).toBeNull();
 		expect(channelEntityService.pack).not.toHaveBeenCalled();
 	});
 
 	test('returns the copied banner on success', async () => {
-		channelEntityService.reuploadFileAsChannelAccount.mockResolvedValue(copiedImage);
+		const copied = await createCopiedFile();
+		channelEntityService.reuploadFileAsChannelAccount.mockResolvedValue(copied);
 		channelEntityService.pack.mockResolvedValue({
 			id: channel.id,
-			bannerId: copiedImage.id,
+			bannerId: copied.id,
 		} as Packed<'Channel'>);
 
-		await expect(exec(image.id)).resolves.toMatchObject({
-			bannerId: copiedImage.id,
+		await expect(exec({ bannerId: banner.id })).resolves.toMatchObject({
+			bannerId: copied.id,
 		});
-		expect(channelsRepository.update).toHaveBeenCalledWith(channel.id, expect.objectContaining({
-			bannerId: copiedImage.id,
-		}));
+
+		const saved = await reloadChannel();
+		expect(saved.bannerId).toBe(copied.id);
+
+		const savedActor = await reloadActor();
+		expect(savedActor.bannerId).toBe(copied.id);
+		expect(savedActor.bannerUrl).toBe(copied.url);
+		expect(savedActor.bannerBlurhash).toBe(copied.blurhash);
+		expect(channelEntityService.deleteChannelAccountFile).not.toHaveBeenCalled();
 	});
 
 	test('updates description and pins after successful image copies', async () => {
-		channelEntityService.reuploadFileAsChannelAccount.mockResolvedValue(copiedImage);
+		const copied = await createCopiedFile();
+		channelEntityService.reuploadFileAsChannelAccount.mockResolvedValue(copied);
 
-		await endpoint.exec({
-			channelId: channel.id,
-			bannerId: image.id,
-			iconId: image.id,
-			description: 'Updated description',
-			pinnedNoteIds: ['newnoteid'],
-		}, me, null, null);
-
-		expect(userProfilesRepository.update).toHaveBeenCalledWith({ userId: channel.actorId }, {
-			description: 'Updated description',
+		const oldNote = await createNote(actor.id);
+		const newNote = await createNote(actor.id);
+		await userNotePiningsRepository.insert({
+			id: idService.gen(),
+			userId: actor.id,
+			noteId: oldNote.id,
 		});
-		expect(notePiningService.removePinned).toHaveBeenCalledWith({ id: channel.actorId, host: null }, 'oldnoteid', channel);
-		expect(notePiningService.addPinned).toHaveBeenCalledWith({ id: channel.actorId, host: null }, 'newnoteid', channel);
-		expect(channelsRepository.update).toHaveBeenCalledWith(channel.id, expect.objectContaining({
-			bannerId: copiedImage.id,
+
+		await exec({
+			bannerId: banner.id,
+			iconId: banner.id,
 			description: 'Updated description',
-			pinnedNoteIds: ['newnoteid'],
-		}));
+			pinnedNoteIds: [newNote.id],
+		});
+
+		const profile = await userProfilesRepository.findOneByOrFail({ userId: actor.id });
+		expect(profile.description).toBe('Updated description');
+		expect(notePiningService.removePinned).toHaveBeenCalledWith(
+			{ id: actor.id, host: null }, oldNote.id, expect.objectContaining({ id: channel.id }),
+		);
+		expect(notePiningService.addPinned).toHaveBeenCalledWith(
+			{ id: actor.id, host: null }, newNote.id, expect.objectContaining({ id: channel.id }),
+		);
+
+		const saved = await reloadChannel();
+		expect(saved.bannerId).toBe(copied.id);
+		expect(saved.description).toBe('Updated description');
+		expect(saved.pinnedNoteIds).toEqual([newNote.id]);
+
+		const savedActor = await reloadActor();
+		expect(savedActor.avatarId).toBe(copied.id);
+		expect(savedActor.avatarUrl).toBe(copied.url);
+		expect(savedActor.avatarBlurhash).toBe(copied.blurhash);
 		expect(channelEntityService.deleteChannelAccountFile).not.toHaveBeenCalled();
 	});
 
 	test.each([
-		{ imageParams: { bannerId: image.id }, code: 'BANNER_REUPLOAD_FAILED' },
-		{ imageParams: { iconId: image.id }, code: 'ICON_REUPLOAD_FAILED' },
-		{ imageParams: { bannerId: image.id, iconId: image.id }, code: 'ICON_REUPLOAD_FAILED' },
-	])('does not update description or pins when $code ($imageParams)', async ({ imageParams, code }) => {
-		if (imageParams.bannerId && imageParams.iconId) {
-			channelEntityService.reuploadFileAsChannelAccount.mockResolvedValueOnce(copiedImage);
+		{ kind: 'banner', code: 'BANNER_REUPLOAD_FAILED' },
+		{ kind: 'icon', code: 'ICON_REUPLOAD_FAILED' },
+		{ kind: 'both', code: 'ICON_REUPLOAD_FAILED' },
+	])('does not update description or pins when $code', async ({ kind, code }) => {
+		const copied = await createCopiedFile();
+		const imageParams =
+			kind === 'banner' ? { bannerId: banner.id }
+			: kind === 'icon' ? { iconId: banner.id }
+			: { bannerId: banner.id, iconId: banner.id };
+		if (kind === 'both') {
+			channelEntityService.reuploadFileAsChannelAccount.mockResolvedValueOnce(copied);
 		}
 
-		await expect(endpoint.exec({
-			channelId: channel.id,
+		await expect(exec({
 			description: 'Updated description',
-			pinnedNoteIds: ['newnoteid'],
+			pinnedNoteIds: [idService.gen()],
 			...imageParams,
-		}, me, null, null)).rejects.toMatchObject({ code });
+		})).rejects.toMatchObject({ code });
 
-		expect(userProfilesRepository.update).not.toHaveBeenCalled();
+		const saved = await reloadChannel();
+		expect(saved.bannerId).toBeNull();
+		expect(saved.pinnedNoteIds).toEqual([]);
+
+		const profile = await userProfilesRepository.findOneByOrFail({ userId: actor.id });
+		expect(profile.description).toBeNull();
+
+		const savedActor = await reloadActor();
+		expect(savedActor.bannerId).toBeNull();
+		expect(savedActor.avatarId).toBeNull();
+
 		expect(notePiningService.addPinned).not.toHaveBeenCalled();
 		expect(notePiningService.removePinned).not.toHaveBeenCalled();
-		expect(usersRepository.update).not.toHaveBeenCalled();
-		expect(channelsRepository.update).not.toHaveBeenCalled();
 		expect(channelEntityService.pack).not.toHaveBeenCalled();
-		if (imageParams.bannerId && imageParams.iconId) {
-			expect(channelEntityService.deleteChannelAccountFile).toHaveBeenCalledWith(copiedImage.id, channel.actorId);
+		if (kind === 'both') {
+			expect(channelEntityService.deleteChannelAccountFile).toHaveBeenCalledWith(copied.id, actor.id);
 		}
 	});
 
 	describe('isLocked', () => {
 		test('locks the channel account without accepting pending requests', async () => {
-			await endpoint.exec({ channelId: channel.id, isLocked: true }, me, null, null);
+			await exec({ isLocked: true });
 
-			expect(usersRepository.update).toHaveBeenCalledWith(channel.actorId, { isLocked: true });
+			const savedActor = await reloadActor();
+			expect(savedActor.isLocked).toBe(true);
 			expect(userFollowingService.acceptAllFollowRequests).not.toHaveBeenCalled();
-			expect(accountUpdateService.publishToFollowers).toHaveBeenCalledWith(channel.actorId);
+			expect(accountUpdateService.publishToFollowers).toHaveBeenCalledWith(actor.id);
 		});
 
 		test('unlocks the channel account and accepts pending requests', async () => {
-			const lockedActor = { ...actor, isLocked: true } as unknown as MiLocalUser;
-			usersRepository.findOneBy.mockResolvedValue(lockedActor);
+			await usersRepository.update({ id: actor.id }, { isLocked: true });
 
-			await endpoint.exec({ channelId: channel.id, isLocked: false }, me, null, null);
+			await exec({ isLocked: false });
 
-			expect(usersRepository.update).toHaveBeenCalledWith(channel.actorId, { isLocked: false });
-			expect(userFollowingService.acceptAllFollowRequests).toHaveBeenCalledWith(lockedActor);
-			expect(accountUpdateService.publishToFollowers).toHaveBeenCalledWith(channel.actorId);
+			const savedActor = await reloadActor();
+			expect(savedActor.isLocked).toBe(false);
+			expect(userFollowingService.acceptAllFollowRequests).toHaveBeenCalledWith(
+				expect.objectContaining({ id: actor.id, isLocked: true }),
+			);
+			expect(accountUpdateService.publishToFollowers).toHaveBeenCalledWith(actor.id);
 		});
 
 		test('does nothing extra when the lock state does not change', async () => {
-			await endpoint.exec({ channelId: channel.id, isLocked: false }, me, null, null);
+			await exec({ isLocked: false });
 
 			expect(userFollowingService.acceptAllFollowRequests).not.toHaveBeenCalled();
 			expect(accountUpdateService.publishToFollowers).not.toHaveBeenCalled();
+
+			const savedActor = await reloadActor();
+			expect(savedActor.isLocked).toBe(false);
 		});
 	});
+
+	async function reloadChannel() {
+		return await channelsRepository.findOneByOrFail({ id: channel.id });
+	}
+
+	async function reloadActor() {
+		return await usersRepository.findOneByOrFail({ id: actor.id });
+	}
 });
