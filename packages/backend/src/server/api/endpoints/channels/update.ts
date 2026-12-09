@@ -287,18 +287,6 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 					if (typeof ps.isLocked === 'boolean') {
 						updates.isLocked = ps.isLocked;
 					}
-					if (Object.keys(updates).length > 0) {
-						await this.usersRepository.update(channel.actorId, updates);
-						this.globalEventService.publishInternalEvent('localUserUpdated', { id: channel.actorId });
-					}
-					if (typeof ps.isLocked === 'boolean' && account != null && account.isLocked !== ps.isLocked) {
-						// 承認制を解除したときは保留中のフォローリクエストをまとめて承認する
-						if (!ps.isLocked) {
-							await this.userFollowingService.acceptAllFollowRequests(account as MiLocalUser);
-						}
-						// リモートに manuallyApprovesFollowers の変更を伝える
-						this.accountUpdateService.publishToFollowers(channel.actorId);
-					}
 				}
 				const channelUpdates = {
 					...(ps.name !== undefined ? { name: ps.name } : {}),
@@ -309,8 +297,28 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 					...(banner !== undefined ? { bannerId: banner?.id ?? null } : {}),
 					...(typeof ps.isSensitive === 'boolean' ? { isSensitive: ps.isSensitive } : {}),
 				};
-				if (Object.keys(channelUpdates).length > 0) {
-					await this.channelsRepository.update(channel.id, channelUpdates);
+				if (Object.keys(updates).length > 0 || Object.keys(channelUpdates).length > 0) {
+					await this.db.transaction(async transactionalEntityManager => {
+						if (Object.keys(updates).length > 0) {
+							await transactionalEntityManager.update(MiUser, channel.actorId, updates);
+						}
+						if (Object.keys(channelUpdates).length > 0) {
+							await transactionalEntityManager.update(MiChannels, channel.id, channelUpdates);
+						}
+					});
+				}
+				if (Object.keys(updates).length > 0) {
+					this.globalEventService.publishInternalEvent('localUserUpdated', { id: channel.actorId });
+				}
+				if (channel.actorId) {
+					if (typeof ps.isLocked === 'boolean' && account != null && account.isLocked !== ps.isLocked) {
+					// 承認制を解除したときは保留中のフォローリクエストをまとめて承認する
+						if (!ps.isLocked) {
+							await this.userFollowingService.acceptAllFollowRequests(account as MiLocalUser);
+						}
+						// リモートに manuallyApprovesFollowers の変更を伝える
+						this.accountUpdateService.publishToFollowers(channel.actorId);
+					}
 				}
 			} catch (e) {
 				// DB反映に失敗したらこの処理で新規作成した複製ファイルだけ後始末する（元ファイルは残す）
@@ -321,7 +329,6 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				}
 				throw e;
 			}
-
 			if (account) {
 				//このaccountは変更前の状態（新旧同一ファイルの時は削除しない）
 				if (updates.bannerId !== undefined && account.bannerId != null && account.bannerId !== updates.bannerId) {
