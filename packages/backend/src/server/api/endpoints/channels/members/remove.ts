@@ -88,7 +88,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				throw err;
 			});
 
-			await this.userFollowingService.rejectFollow(actor as MiLocalUser, follower);
+			await this.userFollowingService.unfollow(actor as MiLocalUser, follower);
 		});
 	}
 }

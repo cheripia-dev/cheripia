@@ -313,16 +313,6 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				if (Object.keys(updates).length > 0 && channel.actorId) {
 					this.globalEventService.publishInternalEvent('localUserUpdated', { id: channel.actorId });
 				}
-				if (channel.actorId) {
-					if (typeof ps.isLocked === 'boolean' && account != null && account.isLocked !== ps.isLocked) {
-					// 承認制を解除したときは保留中のフォローリクエストをまとめて承認する
-						if (!ps.isLocked) {
-							await this.userFollowingService.acceptAllFollowRequests(account as MiLocalUser);
-						}
-						// リモートに manuallyApprovesFollowers の変更を伝える
-						this.accountUpdateService.publishToFollowers(channel.actorId);
-					}
-				}
 			} catch (e) {
 				// DB反映に失敗したらこの処理で新規作成した複製ファイルだけ後始末する（元ファイルは残す）
 				if (channel.actorId != null) {
@@ -331,6 +321,16 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 					}
 				}
 				throw e;
+			}
+			if (channel.actorId) {
+				if (typeof ps.isLocked === 'boolean' && account != null && account.isLocked !== ps.isLocked) {
+					// 承認制を解除したときは保留中のフォローリクエストをまとめて承認する
+					if (!ps.isLocked) {
+						await this.userFollowingService.acceptAllFollowRequests(account as MiLocalUser);
+					}
+					// リモートに manuallyApprovesFollowers の変更を伝える
+					this.accountUpdateService.publishToFollowers(channel.actorId);
+				}
 			}
 			if (account) {
 				//このaccountは変更前の状態（新旧同一ファイルの時は削除しない）
