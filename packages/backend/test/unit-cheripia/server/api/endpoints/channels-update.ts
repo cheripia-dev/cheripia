@@ -7,7 +7,6 @@ process.env.NODE_ENV = 'test';
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { Test } from '@nestjs/testing';
-import type { TestingModule } from '@nestjs/testing';
 import { GlobalModule } from '@/GlobalModule.js';
 import { CoreModule } from '@/core/CoreModule.js';
 import { DI } from '@/di-symbols.js';
@@ -34,6 +33,7 @@ import { RoleService } from '@/core/RoleService.js';
 import { UserFollowingService } from '@/core/UserFollowingService.js';
 import { secureRndstr } from '@/misc/secure-rndstr.js';
 import ChannelsUpdateEndpoint from '@/server/api/endpoints/channels/update.js';
+import type { TestingModule } from '@nestjs/testing';
 
 describe('channels/update', () => {
 	let app: TestingModule;
