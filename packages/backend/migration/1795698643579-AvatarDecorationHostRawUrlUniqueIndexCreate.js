@@ -26,7 +26,9 @@ export class AvatarDecorationHostRawUrlUniqueIndexCreate1795698643579 {
     // フラグ有効時はこのmigrationにtransactionを張らない。
     // フラグ無効時は(migrationsTransactionMode='all'の既定)前のmigration
     // (1795147371786-AvatarDecorationHostRawUrlUniqueIndex.js)と単一トランザクションを共有するが、
-    // その共有トランザクションは他のセッションの書き込みを止めないのでup()で自前にロックを取る
+    // その共有トランザクションは他のセッションの書き込みを止めないのでup()で自前にロックを取る。
+    // userへのALTER TABLE (1796904245683-UserDecorationsUri.js)はこのmigrationの後ろに置いてあるため、
+    // ACCESS EXCLUSIVEロックがこの重い区間を覆うことはない
     transaction = isConcurrentIndexMigrationEnabled() ? false : undefined;
 
     /**
@@ -56,15 +58,14 @@ export class AvatarDecorationHostRawUrlUniqueIndexCreate1795698643579 {
      * @param {QueryRunner} queryRunner
      */
     async down(queryRunner) {
-        // 削除した重複行と書き換えたuser.avatarDecorationsは各ユーザーがどの行を参照していたかを
-        // 特定できないため復元できない。巻き戻せるのはインデックスだけで、
-        // このブランチより前のスキーマにはインデックスが無かったため、down()は単に削除する
-        if (isConcurrentIndexMigrationEnabled()) {
-            // 無効インデックス(失敗したCONCURRENTLY作成の残骸)もDROPできる
-            await queryRunner.query(`DROP INDEX CONCURRENTLY IF EXISTS "${INDEX_NAME}"`);
-        } else {
-            await queryRunner.query(`DROP INDEX IF EXISTS "${INDEX_NAME}"`);
-        }
+        // 削除した重複行と書き換えたuser.avatarDecorationsは、各ユーザーがどの行を参照していたかを
+        // 知る術がないため復元できない。巻き戻せるのはインデックスだけで、このブランチより前の
+        // スキーマにはインデックスが無かったため、down()は単にインデックスを削除する。
+        // ここではCONCURRENTLYを使わない。TypeORM 1.1.3のundoLastMigrationはmigrationの
+        // transaction=falseを無視し、migrationsTransactionModeが'none'以外なら常にトランザクションを
+        // 開始するため、DROP INDEX CONCURRENTLYは必ず25001で失敗する。
+        // 非CONCURRENTLYのDROPでも、失敗したCONCURRENTLY作成が残した無効なインデックスは削除できる
+        await queryRunner.query(`DROP INDEX IF EXISTS "${INDEX_NAME}"`);
     }
 
     /**
@@ -88,40 +89,52 @@ export class AvatarDecorationHostRawUrlUniqueIndexCreate1795698643579 {
             return;
         }
 
-        for (let attempt = 1; attempt <= MAX_CREATE_ATTEMPTS; attempt++) {
-            // 前の試行が残した無効インデックスの残骸を消す(transaction=falseなのでautocommitで DROPできる)
-            await queryRunner.query(`DROP INDEX IF EXISTS "${INDEX_NAME}"`);
+        // transaction=falseのmigrationには、SET LOCALが効くトランザクションが存在しない。
+        // そのためセッションレベルでstatement_timeoutを無効にし、ループの後に元の値へ戻す。
+        // これが無いと、db.extraやロール/DBの既定値でstatement_timeoutを設定している環境では、
+        // 以下のCREATE UNIQUE INDEX CONCURRENTLYとANALYZEが57014で中断される。
+        // isDuplicateKeyValueErrorは23505しか扱わないため再試行されず、migrationは失敗する。
+        // RESETはセッション開始時の値(db.extraまたはロール/DBの既定値)を復元する。
+        await queryRunner.query(`SET statement_timeout = 0`);
+        try {
+            for (let attempt = 1; attempt <= MAX_CREATE_ATTEMPTS; attempt++) {
+                // 前の試行が残した無効インデックスの残骸を消す(transaction=falseなのでautocommitで DROPできる)
+                await queryRunner.query(`DROP INDEX IF EXISTS "${INDEX_NAME}"`);
 
-            // 整理を自前の短いトランザクションで実行する。
-            // migrationsTransactionMode='each'でもtransaction=falseのmigrationにはトランザクションが
-            // 張られないので、SET LOCAL statement_timeoutとCREATE TEMP TABLE ... ON COMMIT DROPが
-            // 働くようにここでのみトランザクションを明示する
-            await queryRunner.startTransaction();
-            try {
-                await this.deduplicateByHostAndRawUrl(queryRunner);
-                await queryRunner.commitTransaction();
-            } catch (e) {
-                await queryRunner.rollbackTransaction().catch(() => {});
-                throw e;
+                // 整理を自前の短いトランザクションで実行する。
+                // migrationsTransactionMode='each'でもtransaction=falseのmigrationにはトランザクションが
+                // 張られないので、SET LOCAL statement_timeoutとCREATE TEMP TABLE ... ON COMMIT DROPが
+                // 働くようにここでのみトランザクションを明示する
+                await queryRunner.startTransaction();
+                try {
+                    await this.deduplicateByHostAndRawUrl(queryRunner);
+                    await queryRunner.commitTransaction();
+                } catch (e) {
+                    await queryRunner.rollbackTransaction().catch(() => {});
+                    throw e;
+                }
+
+                try {
+                    await queryRunner.query(`CREATE UNIQUE INDEX CONCURRENTLY "${INDEX_NAME}" ON "${TABLE_NAME}" ("host", md5("rawUrl"))`);
+                    // CONCURRENTLY作成は統計を収集しないため、インデックスを有効にするANALYZEで補う
+                    await queryRunner.query(`ANALYZE "${TABLE_NAME}"`);
+                    return;
+                } catch (e) {
+                    if (!isDuplicateKeyValueError(e)) throw e;
+                    // 残骸の無効インデックスはループ先頭でDROPする
+                }
             }
 
-            try {
-                await queryRunner.query(`CREATE UNIQUE INDEX CONCURRENTLY "${INDEX_NAME}" ON "${TABLE_NAME}" ("host", md5("rawUrl"))`);
-                // CONCURRENTLY作成は統計を收集しないため、インデックスを有効にするANALYZEで補う
-                await queryRunner.query(`ANALYZE "${TABLE_NAME}"`);
-                return;
-            } catch (e) {
-                if (!isDuplicateKeyValueError(e)) throw e;
-                // 残骸の無効インデックスはループ先頭でDROPする
-            }
+            throw new Error(
+                `CREATE UNIQUE INDEX CONCURRENTLY "${INDEX_NAME}" failed after ${MAX_CREATE_ATTEMPTS} attempts: ` +
+                `duplicate (host, rawUrl) rows keep appearing while building the index. ` +
+                `Stop the old Misskey processes (rolling deploy in progress) so that the pre-index ` +
+                `code paths cannot insert new duplicates, then run the migration again.`,
+            );
+        } finally {
+            // 失敗時に元のエラーをRESETの失敗で隠さない(接続が切れている場合など)
+            await queryRunner.query(`RESET statement_timeout`).catch(() => {});
         }
-
-        throw new Error(
-            `CREATE UNIQUE INDEX CONCURRENTLY "${INDEX_NAME}" failed after ${MAX_CREATE_ATTEMPTS} attempts: ` +
-            `duplicate (host, rawUrl) rows keep appearing while building the index. ` +
-            `Stop the old Misskey processes (rolling deploy in progress) so that the pre-index ` +
-            `code paths cannot insert new duplicates, then run the migration again.`,
-        );
     }
 
     /**
