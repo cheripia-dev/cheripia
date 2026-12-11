@@ -466,6 +466,27 @@ describe('Channel', () => {
 			assert.strictEqual(members.body.length, 0, '解除後はメンバーに含まれない');
 		});
 
+		test('フォローしていないユーザーは解除できず、NOT_FOLLOWING を返す', async () => {
+			const nonFollower = await signup({ username: randomString() });
+
+			const remove = await api('channels/members/remove', { channelId: channel.id, userId: nonFollower.id }, owner);
+			assert.strictEqual(remove.status, 400);
+			assert.strictEqual(castAsError(remove.body as any).error.code, 'NOT_FOLLOWING');
+		});
+
+		test('承認待ちのユーザーは解除できず、NOT_FOLLOWING を返して保留が残る', async () => {
+			const pending = await signup({ username: randomString() });
+			const follow = await api('channels/follow', { channelId: channel.id }, pending);
+			assert.strictEqual(follow.status, 204);
+
+			const remove = await api('channels/members/remove', { channelId: channel.id, userId: pending.id }, owner);
+			assert.strictEqual(remove.status, 400);
+			assert.strictEqual(castAsError(remove.body as any).error.code, 'NOT_FOLLOWING');
+
+			const requests = await api('channels/members/requests', { channelId: channel.id }, owner);
+			assert.ok(requests.body.some((req: { follower: { id: string } }) => req.follower.id === pending.id), '保留中のリクエストは残る');
+		});
+
 		test('承認待ちのフォローを拒否できる', async () => {
 			const follower2 = await signup({ username: randomString() });
 			await api('channels/follow', { channelId: channel.id }, follower2);

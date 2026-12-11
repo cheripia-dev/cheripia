@@ -3,8 +3,9 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
+import ms from 'ms';
 import { Inject, Injectable } from '@nestjs/common';
-import type { ChannelsRepository, UsersRepository } from '@/models/_.js';
+import type { ChannelsRepository, FollowingsRepository, UsersRepository } from '@/models/_.js';
 import type { MiLocalUser } from '@/models/User.js';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { GetterService } from '@/server/api/GetterService.js';
@@ -16,6 +17,11 @@ import { ApiError } from '../../../error.js';
 
 export const meta = {
 	tags: ['channels', 'following', 'account'],
+
+	limit: {
+		duration: ms('1hour'),
+		max: 100,
+	},
 
 	requireCredential: true,
 
@@ -39,6 +45,12 @@ export const meta = {
 			code: 'NO_SUCH_USER',
 			id: 'd2f8b6a4-1e53-4c97-8b20-6a4d9f3e5c17',
 		},
+
+		notFollowing: {
+			message: 'The user is not following this channel.',
+			code: 'NOT_FOLLOWING',
+			id: 'd81d6f6e-52dd-4528-b07d-d67dc8c55d96',
+		},
 	},
 } as const;
 
@@ -59,6 +71,9 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 
 		@Inject(DI.usersRepository)
 		private usersRepository: UsersRepository,
+
+		@Inject(DI.followingsRepository)
+		private followingsRepository: FollowingsRepository,
 
 		private getterService: GetterService,
 		private userFollowingService: UserFollowingService,
@@ -89,6 +104,15 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				if (err.id === '15348ddd-432d-49c2-8a5a-8069753becff') throw new ApiError(meta.errors.noSuchUser);
 				throw err;
 			});
+
+			const following = await this.followingsRepository.findOneBy({
+				followerId: follower.id,
+				followeeId: actor.id,
+			});
+
+			if (following == null) {
+				throw new ApiError(meta.errors.notFollowing);
+			}
 
 			await this.userFollowingService.rejectFollow(actor as MiLocalUser, follower);
 			this.cacheService.userFollowingsCache.refresh(follower.id);
