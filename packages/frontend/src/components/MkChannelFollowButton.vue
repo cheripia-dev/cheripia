@@ -6,29 +6,47 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
 <button
 	class="_button"
-	:class="[$style.root, { [$style.wait]: wait, [$style.active]: isFollowing, [$style.full]: full }]"
+	:class="[$style.root, { [$style.wait]: wait, [$style.active]: isFollowing || hasPendingFollowRequestFromYou, [$style.full]: full }]"
 	:disabled="wait"
 	@click="onClick"
 >
 	<template v-if="!wait">
-		<template v-if="isFollowing">
-			<span v-if="full" :class="$style.text">{{ i18n.ts.unfollow }}</span><i class="ti ti-minus"></i>
+		<template v-if="hasPendingFollowRequestFromYou && channel.isLocked">
+			<span v-if="full" :class="$style.text">{{ i18n.ts.followRequestPending }}</span><i class="ti ti-hourglass-empty"></i>
+		</template>
+		<template v-else-if="hasPendingFollowRequestFromYou && !channel.isLocked">
+			<!-- つまりリモートフォローの場合。 -->
+			<span v-if="full" :class="$style.text">{{ i18n.ts.processing }}</span><MkLoading :em="true" :colored="false"/>
+		</template>
+		<template v-else-if="isFollowing">
+			<span v-if="full" :class="$style.text">{{ i18n.ts.youFollowing }}</span><i class="ti ti-minus"></i>
+		</template>
+		<template v-else-if="!isFollowing && channel.isLocked">
+			<span v-if="full" :class="$style.text">{{ i18n.ts.followRequest }}</span><i class="ti ti-plus"></i>
 		</template>
 		<template v-else>
 			<span v-if="full" :class="$style.text">{{ i18n.ts.follow }}</span><i class="ti ti-plus"></i>
 		</template>
 	</template>
 	<template v-else>
-		<span v-if="full" :class="$style.text">{{ i18n.ts.processing }}</span><MkLoading :em="true"/>
+		<span v-if="full" :class="$style.text">{{ i18n.ts.processing }}</span><MkLoading :em="true" :colored="false"/>
 	</template>
 </button>
 </template>
 
 <script lang="ts" setup>
-import { ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 import * as Misskey from 'misskey-js';
+import * as os from '@/os.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
+import { useStream } from '@/stream.js';
 import { i18n } from '@/i18n.js';
+import { pleaseLogin } from '@/utility/please-login.js';
+import { prefer } from '@/preferences.js';
+import { haptic } from '@/utility/haptic.js';
+
+/** cheripia: channels/follow の ALREADY_FOLLOWING の識別子 */
+const alreadyFollowingErrorId = '7db31665-651e-40c1-8e6e-28e9ad829a2d';
 
 const props = withDefaults(defineProps<{
 	channel: Misskey.entities.Channel;
@@ -37,23 +55,101 @@ const props = withDefaults(defineProps<{
 	full: false,
 });
 
-const isFollowing = ref(props.channel.isFollowing);
+// cheripia: チャンネルのフォローはチャンネルアカウントのフォローとして処理されるため、
+// channels API の isFollowing はフォローリクエストが保留中も true で返る。
+// 表示の判別には hasPendingFollowRequestFromYou と isLocked (チャンネルアカウントの承認制) を使う。
+const isFollowing = ref(props.channel.isFollowing ?? false);
+const hasPendingFollowRequestFromYou = ref(props.channel.hasPendingFollowRequestFromYou ?? false);
 const wait = ref(false);
+const connection = useStream().useChannel('main');
+
+function onFollowChange(user: Misskey.entities.UserDetailed): void {
+	if (props.channel.actorId == null || user.id !== props.channel.actorId) return;
+	isFollowing.value = user.isFollowing ?? false;
+	hasPendingFollowRequestFromYou.value = user.hasPendingFollowRequestFromYou ?? false;
+}
 
 async function onClick() {
+	const isLoggedIn = await pleaseLogin({
+		openOnRemote: {
+			type: 'web',
+			path: `/channels/${props.channel.id}`,
+		},
+	});
+	if (!isLoggedIn) return;
+
 	wait.value = true;
 
+	haptic();
+
 	try {
-		if (isFollowing.value) {
+		if (hasPendingFollowRequestFromYou.value) {
+			// cheripia: 保留中のリクエストに対する unfollow はリクエストの取り消しになる
+			const { canceled } = await os.confirm({
+				type: 'question',
+				text: i18n.tsx.cancelFollowRequestConfirm({ name: props.channel.name }),
+				okText: i18n.ts.yes,
+				cancelText: i18n.ts.no,
+			});
+
+			if (canceled) {
+				wait.value = false;
+				return;
+			}
+
+			await misskeyApi('channels/unfollow', {
+				channelId: props.channel.id,
+			});
+			// cheripia: channels API はリクエスト保留中も isFollowing: true を返すため、
+			// 取り消し後は isFollowing も戻す必要がある (unfollow は unfollow イベントを発行しない)。
+			isFollowing.value = false;
+			hasPendingFollowRequestFromYou.value = false;
+		} else if (isFollowing.value) {
+			const { canceled } = await os.confirm({
+				type: 'warning',
+				text: i18n.tsx.unfollowConfirm({ name: props.channel.name }),
+			});
+
+			if (canceled) {
+				wait.value = false;
+				return;
+			}
+
 			await misskeyApi('channels/unfollow', {
 				channelId: props.channel.id,
 			});
 			isFollowing.value = false;
 		} else {
-			await misskeyApi('channels/follow', {
-				channelId: props.channel.id,
-			});
-			isFollowing.value = true;
+			if (prefer.s.alwaysConfirmFollow) {
+				const { canceled } = await os.confirm({
+					type: 'question',
+					text: i18n.tsx.followConfirm({ name: props.channel.name }),
+				});
+
+				if (canceled) {
+					wait.value = false;
+					return;
+				}
+			}
+
+			try {
+				await misskeyApi('channels/follow', {
+					channelId: props.channel.id,
+				});
+			} catch (err) {
+				// 既にフォロー済み (リクエストが保留中も含む) はそのまま状態を反映する
+				const apiError = err as { id?: string };
+				if (apiError.id !== alreadyFollowingErrorId) {
+					throw err;
+				}
+			}
+
+			// リモートチャンネルまたは承認制のチャンネルはフォローリクエストとして扱われる
+			if (props.channel.host != null || props.channel.isLocked) {
+				hasPendingFollowRequestFromYou.value = true;
+			} else {
+				isFollowing.value = true;
+			}
 		}
 	} catch (err) {
 		console.error(err);
@@ -61,6 +157,15 @@ async function onClick() {
 		wait.value = false;
 	}
 }
+
+onMounted(() => {
+	connection.on('follow', onFollowChange);
+	connection.on('unfollow', onFollowChange);
+});
+
+onBeforeUnmount(() => {
+	connection.dispose();
+});
 </script>
 
 <style lang="scss" module>

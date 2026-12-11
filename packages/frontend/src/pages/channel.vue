@@ -137,11 +137,13 @@ watch(() => props.channelId, async () => {
 	});
 
 	favorited.value = _channel.isFavorited ?? false;
-	if (favorited.value || _channel.isFollowing) {
+	// cheripia: isFollowing はフォローリクエストが保留中も true で返る。
+	// 保留中はまだ投稿が届かないので、概要タブのままにする。
+	if (favorited.value || (_channel.isFollowing && !_channel.hasPendingFollowRequestFromYou)) {
 		tab.value = 'timeline';
 	}
 
-	if ((favorited.value || _channel.isFollowing) && _channel.lastNotedAt) {
+	if ((favorited.value || (_channel.isFollowing && !_channel.hasPendingFollowRequestFromYou)) && _channel.lastNotedAt) {
 		const lastReadedAt: number = miLocalStorage.getItemAsJson(`channelLastReadedAt:${_channel.id}`) ?? 0;
 		const lastNotedAt = Date.parse(_channel.lastNotedAt);
 

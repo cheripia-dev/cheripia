@@ -81,6 +81,7 @@ export const packedChannelSchema = {
 		isFollowing: {
 			type: 'boolean',
 			optional: true, nullable: false,
+			description: 'Whether it is being followed. cheripia: Following a channel is treated as following the channel account, so channels with pending follow requests also return true.',
 		},
 		isFavorited: {
 			type: 'boolean',
@@ -89,6 +90,16 @@ export const packedChannelSchema = {
 		isMuting: {
 			type: 'boolean',
 			optional: true, nullable: false,
+		},
+		hasPendingFollowRequestFromYou: {
+			type: 'boolean',
+			optional: true, nullable: false,
+			description: 'cheripia: Whether you have a pending follow request to this channel.',
+		},
+		isLocked: {
+			type: 'boolean',
+			optional: false, nullable: false,
+			description: 'cheripia: Whether the channel account requires approval for follows. For remote channels, this corresponds to the Group\'s manuallyApprovesFollowers.',
 		},
 		pinnedNotes: {
 			type: 'array',
