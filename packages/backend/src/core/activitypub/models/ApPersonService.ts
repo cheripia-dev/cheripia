@@ -266,7 +266,7 @@ export class ApPersonService implements OnModuleInit {
 	@bindThis
 	private getDecorationsUri(value: IActor['_yojoart_decorations']): string | undefined {
 		const uri = tryGetApId(value);
-		if (uri == null || uri.length > 512) return undefined;
+		if (uri == null || uri.length > 512 || uri.includes('\u0000')) return undefined;
 		try {
 			const url = new URL(uri);
 			if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined;
