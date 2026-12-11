@@ -210,6 +210,11 @@ import type {
 	ChannelsFollowRequest,
 	ChannelsFollowedRequest,
 	ChannelsFollowedResponse,
+	ChannelsMembersAcceptRequest,
+	ChannelsMembersRejectRequest,
+	ChannelsMembersRemoveRequest,
+	ChannelsMembersRequestsRequest,
+	ChannelsMembersRequestsResponse,
 	ChannelsMuteCreateRequest,
 	ChannelsMuteDeleteRequest,
 	ChannelsMuteListResponse,
@@ -888,6 +893,10 @@ export type Endpoints = {
 	'channels/featured': { req: EmptyRequest; res: ChannelsFeaturedResponse };
 	'channels/follow': { req: ChannelsFollowRequest; res: EmptyResponse };
 	'channels/followed': { req: ChannelsFollowedRequest; res: ChannelsFollowedResponse };
+	'channels/members/accept': { req: ChannelsMembersAcceptRequest; res: EmptyResponse };
+	'channels/members/reject': { req: ChannelsMembersRejectRequest; res: EmptyResponse };
+	'channels/members/remove': { req: ChannelsMembersRemoveRequest; res: EmptyResponse };
+	'channels/members/requests': { req: ChannelsMembersRequestsRequest; res: ChannelsMembersRequestsResponse };
 	'channels/mute/create': { req: ChannelsMuteCreateRequest; res: EmptyResponse };
 	'channels/mute/delete': { req: ChannelsMuteDeleteRequest; res: EmptyResponse };
 	'channels/mute/list': { req: EmptyRequest; res: ChannelsMuteListResponse };
