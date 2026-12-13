@@ -794,7 +794,9 @@ export class ApPersonService implements OnModuleInit {
 			clipsUri: person._yojoart_clips ?? person.playlists,
 			...(await this.resolveAvatarAndBanner(exist, person.icon, person.image, role_policy).catch(() => ({}))),
 			...(channelId ? { channelId } : {}),
-			decorationsUri: this.getDecorationsUri(person._yojoart_decorations),
+			// TypeORMのupdateは値がundefinedの列を書き換えないため、フィールドが無い/不正な場合はnullを明示して
+			// 古いdecorationsUriを消し、旧API方式(remoteUserUpdate)のパスへ戻す
+			decorationsUri: this.getDecorationsUri(person._yojoart_decorations) ?? null,
 		} as Partial<MiRemoteUser> & Pick<MiRemoteUser, 'isBot' | 'isCat' | 'isLocked' | 'movedToUri' | 'alsoKnownAs' | 'isExplorable'>;
 
 		const moving = ((): boolean => {

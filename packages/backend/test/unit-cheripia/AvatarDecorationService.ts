@@ -191,6 +191,32 @@ describe('AvatarDecorationService', () => {
 			expect(decorations.every(d => d.remoteId == null)).toBe(true);
 		});
 
+		test('required_propertiesが単一文字列でも1要素の配列として扱い、未対応プロパティ宣言の項目はスキップする', async () => {
+			const host = uniqueHost();
+			const user = await createRemoteUser(host);
+			const decorationsUri = `${user.uri}/collections/decorations`;
+			// JSON-LDのcompactで1要素配列が文字列になったケースを再現する。
+			// flipVは未対応なので項目ごとスキップし、対応済みプロパティの単一文字列は取り込む
+			const flipVUrl = `https://${host}/files/${secureRndstr(8).toLowerCase()}-flipv.png`;
+			const imageUrl = `https://${host}/files/${secureRndstr(8).toLowerCase()}-image.png`;
+			const flipVItem = decorationItem(host, { required_properties: 'flipV', image: { type: 'Image', url: flipVUrl } });
+			const imageItem = decorationItem(host, { required_properties: 'image', image: { type: 'Image', url: imageUrl } });
+
+			resolver.register(decorationsUri, {
+				id: decorationsUri,
+				type: 'OrderedCollection',
+				orderedItems: [flipVItem, imageItem],
+			});
+
+			const result = await avatarDecorationService.remoteDecorationsFromAp({ ...user, decorationsUri }, resolver);
+			expect(result).toBe('ok');
+
+			const updated = await usersRepository.findOneByOrFail({ id: user.id });
+			expect(updated.avatarDecorations).toHaveLength(1);
+			const decorations = await avatarDecorationsRepository.findBy({ host });
+			expect(decorations.map(d => d.url)).toEqual([imageUrl]);
+		});
+
 		test('userinfo・相対・javascript・NUL混在URLの項目は旧API方式と同等に除外する', async () => {
 			const host = uniqueHost();
 			const user = await createRemoteUser(host);
@@ -973,6 +999,46 @@ describe('AvatarDecorationService', () => {
 			}
 		});
 
+		test('孤児検索・保留確認・削除はヘルパーテーブルを作成したのと同じ接続で実行する(レプリカ構成でUNLOGGEDテーブルを参照できる)', async () => {
+			await redisClient.del(cleanupKey);
+			const host = uniqueHost();
+			const orphanRow = await insertDecorationRow({ createdAt: oldTs, host });
+
+			await redisClient.sadd(cleanupKey, host);
+
+			// createQueryRunnerを包んでrunnerごとの実行SQLを記録する。
+			// queryRunner未指定のSelectQueryBuilderはreplica用に別のrunnerを作るため、
+			// ヘルパーテーブルを作ったrunner以外がSQLを実行していれば検出できる
+			const sqlByRunner = new Map<object, string[]>();
+			const originalCreateQueryRunner = db.createQueryRunner.bind(db);
+			const runnerSpy = vi.spyOn(db, 'createQueryRunner').mockImplementation((mode) => {
+				const runner = originalCreateQueryRunner(mode);
+				const originalQuery = runner.query.bind(runner);
+				const sqls: string[] = [];
+				sqlByRunner.set(runner, sqls);
+				vi.spyOn(runner, 'query').mockImplementation((sql, parameters, useStructuredResult) => {
+					sqls.push(String(sql));
+					return originalQuery(sql, parameters, useStructuredResult);
+				});
+				return runner;
+			});
+			try {
+				const deletedCount = await avatarDecorationService.cleanUnusedRemoteDecorations();
+				expect(deletedCount).toBeGreaterThanOrEqual(1);
+			} finally {
+				runnerSpy.mockRestore();
+			}
+
+			// cleanupはrunnerを1つだけ作る。helper tableの作成・孤児SELECT・DELETE・保留SELECTが
+			// すべてそのrunner上で実行されていること
+			expect(sqlByRunner.size).toBe(1);
+			const sqls = [...sqlByRunner.values()][0]!;
+			expect(sqls.some(sql => sql.includes('CREATE UNLOGGED TABLE'))).toBe(true);
+			expect(sqls.some(sql => sql.includes('SELECT') && sql.includes('gc_avatar_decoration_referenced_ids'))).toBe(true);
+			expect(sqls.some(sql => sql.includes('DELETE FROM'))).toBe(true);
+			expect(await avatarDecorationsRepository.exists({ where: { id: orphanRow.id } })).toBe(false);
+		});
+
 		test('保持期間内の未参照行が残るホストは次回以降のために再マークされる', async () => {
 			await redisClient.del(cleanupKey);
 			const host = uniqueHost();
@@ -1047,7 +1113,11 @@ describe('AvatarDecorationService', () => {
 			await insertDecorationRow({ createdAt: oldTs, host: host2 });
 			await redisClient.sadd(cleanupKey, host1, host2);
 
-			const deleteSpy = vi.spyOn(avatarDecorationsRepository, 'delete').mockRejectedValueOnce(new Error('db down'));
+			// ホスト処理中の失敗(materialize後・spop後の孤児SELECT)を再現する。
+			// spop済みホストは失敗時にセットへ戻される
+			const builderSpy = vi.spyOn(avatarDecorationsRepository, 'createQueryBuilder').mockImplementationOnce(() => {
+				throw new Error('db down');
+			});
 			try {
 				await expect(avatarDecorationService.cleanUnusedRemoteDecorations()).rejects.toThrow('db down');
 
@@ -1055,7 +1125,7 @@ describe('AvatarDecorationService', () => {
 				const members = await redisClient.smembers(cleanupKey);
 				expect(members).toEqual(expect.arrayContaining([host1, host2]));
 			} finally {
-				deleteSpy.mockRestore();
+				builderSpy.mockRestore();
 				await redisClient.del(cleanupKey);
 			}
 		});

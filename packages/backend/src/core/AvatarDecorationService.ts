@@ -6,7 +6,7 @@
 import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
 import promiseLimit from 'promise-limit';
 import * as Redis from 'ioredis';
-import { DataSource, In, IsNull, Not } from 'typeorm';
+import { DataSource, IsNull, Not } from 'typeorm';
 import type { AvatarDecorationsRepository, InstancesRepository, UsersRepository, MiAvatarDecoration, MiUser } from '@/models/_.js';
 import { IdService } from '@/core/IdService.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
@@ -533,9 +533,11 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 
 			// flipVは保存先が無い為未対応。required_propertiesに未対応プロパティが宣言されたitemは取り込まない
 			const supportedProperties = ['image', 'angle', 'flipH', 'offsetX', 'offsetY', 'scale', 'opacity'];
-			// required_propertiesは外部入力なので配列でない場合(文字列等)は空扱いにする(.some()のTypeError防止)
-			const requiredProperties = Array.isArray(item.required_properties) ? item.required_properties : [];
-			if (requiredProperties.some(p => p === 'flipV' || !supportedProperties.includes(p))) continue;
+			// required_propertiesは未信頼入力。toArrayで正規化し、配列でない単一値(JSON-LDで1要素配列が
+			// 文字列へcompactされた場合等)も1要素の配列として扱う。文字列でない要素や未対応プロパティが
+			// 1つでもあれば、その項目は必須宣言を満たせないためスキップする
+			const requiredProperties: unknown[] = toArray(item.required_properties as unknown);
+			if (requiredProperties.some(p => typeof p !== 'string' || p === 'flipV' || !supportedProperties.includes(p))) continue;
 
 			const image = item.image;
 			const imageUrl = typeof image === 'string' ? image : image?.url;
@@ -654,6 +656,9 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 	 * (host, rawUrl)キーで同一hostの複数ユーザーに共有された定義行は、参照しているユーザーが1人でもいれば削除されない。
 	 * ヘルパーテーブルは固定名のpublicテーブルなので、セッション単位のadvisory lockで実行全体を排他し、
 	 * lockを取得できなかった実行(別のcleanが走っている)は何もしずに0を返す。
+	 * クリーンアップの全クエリは、ヘルパーテーブルを所有する同一のmaster接続(runner)で実行する。
+	 * ヘルパーテーブルはUNLOGGEDでスタンバイへ複製されず、queryRunnerを渡さないSelectQueryBuilderは
+	 * replicaから読む(dbReplications有効時)ため、runner未指定のSELECTはヘルパーテーブルを参照できない。
 	 * 参照id集合は実行開始時点のスナップショットなので、実行中に保持期間超の行が改めて参照された場合、参照された直後に
 	 * 削除され得る(窓は実行時間分。10万ユーザーで数秒)。削除されたidはuser.avatarDecorationsに残るが、
 	 * UserEntityServiceは存在しないidを黙って除外するため、影響は次回アクター更新までそのユーザーのデコレーションが
@@ -740,7 +745,7 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 			for (const host of hosts) {
 				let deletedInHost = 0;
 				for (let batch = 0; batch < REMOTE_DECORATION_CLEANUP_MAX_BATCHES_PER_HOST; batch++) {
-					const orphans = await this.avatarDecorationsRepository.createQueryBuilder('decoration')
+					const orphans = await this.avatarDecorationsRepository.createQueryBuilder('decoration', runner)
 						.where('decoration.host = :host', { host })
 						.andWhere('decoration.id < :cutoff', { cutoff })
 						.andWhere(NOT_REFERENCED_BY_HELPER_SQL)
@@ -750,7 +755,11 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 
 					if (orphans.length === 0) break;
 
-					await this.avatarDecorationsRepository.delete({ id: In(orphans.map(x => x.id)) });
+					// DeleteQueryBuilderはエイリアス接頭辞を無効にするため、主キーはエイリアスなしで指定する
+					await this.avatarDecorationsRepository.createQueryBuilder('decoration', runner)
+						.delete()
+						.where('id IN (:...ids)', { ids: orphans.map(x => x.id) })
+						.execute();
 
 					totalDeleted += orphans.length;
 					deletedInHost += orphans.length;
@@ -764,7 +773,7 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 
 				// 保持期間内(取り込み処理と並行中の可能性あり)やバッチ上限で未削除の未参照行が残る場合は、
 				// 次回以降のジョブで処理できるようホストを再マークする(LIMIT 1で存在確認のみ)
-				const pending = await this.avatarDecorationsRepository.createQueryBuilder('decoration')
+				const pending = await this.avatarDecorationsRepository.createQueryBuilder('decoration', runner)
 					.select('decoration.id', 'id')
 					.where('decoration.host = :host', { host })
 					.andWhere(NOT_REFERENCED_BY_HELPER_SQL)
