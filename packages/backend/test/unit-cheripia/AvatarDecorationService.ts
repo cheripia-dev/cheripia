@@ -1016,9 +1016,9 @@ describe('AvatarDecorationService', () => {
 				const originalQuery = runner.query.bind(runner);
 				const sqls: string[] = [];
 				sqlByRunner.set(runner, sqls);
-				vi.spyOn(runner, 'query').mockImplementation((sql, parameters, useStructuredResult) => {
+				vi.spyOn(runner, 'query').mockImplementation((sql, parameters) => {
 					sqls.push(String(sql));
-					return originalQuery(sql, parameters, useStructuredResult);
+					return originalQuery(sql, parameters);
 				});
 				return runner;
 			});
