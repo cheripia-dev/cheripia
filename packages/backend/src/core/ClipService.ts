@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
 import { QueryFailedError } from 'typeorm';
 import * as Redis from 'ioredis';
 import type { Config } from '@/config.js';
@@ -29,7 +29,7 @@ import { IActivity, ICreate } from './activitypub/type.js';
 import { ApDeliverManagerService } from './activitypub/ApDeliverManagerService.js';
 
 @Injectable()
-export class ClipService {
+export class ClipService implements OnApplicationShutdown {
 	public static NoSuchNoteError = class extends Error {};
 	public static NoSuchClipError = class extends Error {};
 	public static AlreadyAddedError = class extends Error {};
@@ -442,5 +442,18 @@ export class ClipService {
 			emojis: (remote_clip.description && fetch_emoji) ? emojis(this.config, this.httpRequestService, this.redisForRemoteApis, host, remote_clip.description) : {},
 			uri: 'https://' + host + '/clips/' + clipId,
 		});
+	}
+
+	@bindThis
+	public dispose(): void {
+		for (const pending of this.pendingUpdated.values()) {
+			clearTimeout(pending.timer);
+		}
+		this.pendingUpdated.clear();
+	}
+
+	@bindThis
+	public onApplicationShutdown(): void {
+		this.dispose();
 	}
 }
