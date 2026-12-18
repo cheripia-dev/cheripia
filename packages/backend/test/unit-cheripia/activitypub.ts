@@ -291,6 +291,65 @@ describe('ActivityPub', () => {
 		});
 	});
 
+	describe('_yojoart_decorations field', () => {
+		test('保存可能なhttp(s)のコレクションURIをdecorationsUriへ保存する', async () => {
+			const actor = createRandomActor();
+			const collectionUri = `${host}/collections/${secureRndstr(8).toLowerCase()}/decorations`;
+			resolver.register(actor.id, { ...actor, _yojoart_decorations: collectionUri });
+			resolver.register(collectionUri, {
+				id: collectionUri,
+				type: 'OrderedCollection',
+				totalItems: 0,
+				orderedItems: [],
+			});
+
+			const user = await personService.createPerson(actor.id, resolver);
+
+			const stored = await usersRepository.findOneByOrFail({ id: user.id });
+			assert.strictEqual(stored.decorationsUri, collectionUri);
+		});
+
+		test('NUL入り・513文字・非http(s)のURIは保存せず、ユーザー作成は成功する', async () => {
+			const invalidUris = [
+				`${host}/collections/${secureRndstr(8).toLowerCase()}\u0000/decorations`,
+				`${host}/${'a'.repeat(513)}`,
+				'javascript:alert(1)',
+			];
+
+			for (const decorationsUri of invalidUris) {
+				const actor = createRandomActor();
+				resolver.register(actor.id, { ...actor, _yojoart_decorations: decorationsUri });
+
+				const user = await personService.createPerson(actor.id, resolver);
+
+				const stored = await usersRepository.findOneByOrFail({ id: user.id });
+				assert.strictEqual(stored.decorationsUri, null);
+			}
+		});
+
+		test('更新で_yojoart_decorationsが無くなった場合はdecorationsUriをNULLへ戻す', async () => {
+			const actor = createRandomActor();
+			const collectionUri = `${host}/collections/${secureRndstr(8).toLowerCase()}/decorations`;
+			resolver.register(actor.id, { ...actor, _yojoart_decorations: collectionUri });
+			resolver.register(collectionUri, {
+				id: collectionUri,
+				type: 'OrderedCollection',
+				totalItems: 0,
+				orderedItems: [],
+			});
+			const created = await personService.createPerson(actor.id, resolver);
+			const before = await usersRepository.findOneByOrFail({ id: created.id });
+			assert.strictEqual(before.decorationsUri, collectionUri);
+
+			// フィールドを持たないActorで更新する
+			resolver.register(actor.id, actor);
+			await personService.updatePerson(actor.id, resolver, actor);
+
+			const after = await usersRepository.findOneByOrFail({ id: created.id });
+			assert.strictEqual(after.decorationsUri, null);
+		});
+	});
+
 	describe('Collection counts', () => {
 		afterEach(() => {
 			vi.restoreAllMocks();
