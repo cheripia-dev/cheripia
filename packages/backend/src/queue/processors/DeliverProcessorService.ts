@@ -102,7 +102,7 @@ export class DeliverProcessorService {
 		let quarantinedHosts = this.quarantinedHostsCache.get();
 		if (quarantinedHosts === undefined) {
 			// キャッシュ切れの際に並行するジョブがそれぞれDBへ問い合わせないよう、取得を1回にまとめる
-			this.quarantinedHostsRefresh ??= this.quarantinedHosts.fetch(async () => {
+			this.quarantinedHostsRefresh ??= this.quarantinedHostsCache.fetch(async () => {
 				const instances = await this.instancesRepository.find({
 					where: { quarantineLimited: true },
 					select: { host: true },
@@ -114,7 +114,7 @@ export class DeliverProcessorService {
 			quarantinedHosts = await this.quarantinedHostsRefresh;
 		}
 		if (!job.data.isPublicContent) {
-			if (quarantinedHosts.map(x => x.host).includes(this.utilityService.toPuny(host))) {
+			if (quarantinedHosts.has(this.utilityService.toPuny(host))) {
 				return 'skip (quarantined)';
 			}
 		}
