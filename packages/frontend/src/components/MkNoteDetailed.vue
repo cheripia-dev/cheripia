@@ -297,7 +297,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</div>
 			</div>
 			<div v-else-if="tab === 'renotes'" :class="$style.tab_renotes">
-				<MkPagination :paginator="renotesPaginator">
+				<MkPagination :paginator="renotesPaginator" :pullToRefresh="false" :forceDisableInfiniteScroll="true">
 					<template #default="{ items }">
 						<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); grid-gap: 12px;">
 							<MkA v-for="item in items" :key="item.id" :to="userPage(item.user)">
@@ -316,7 +316,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 							<span style="margin-left: 4px;">{{ $appearNote.reactions[reaction] }}</span>
 						</button>
 					</div>
-					<MkPagination v-if="reactionTabType" :key="reactionTabType" :paginator="reactionsPaginator">
+					<MkPagination v-if="reactionTabType" :key="reactionTabType" :paginator="reactionsPaginator" :pullToRefresh="false">
 						<template #default="{ items }">
 							<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); grid-gap: 12px;">
 								<MkA v-for="item in items" :key="item.id" :to="userPage(item.user)">
