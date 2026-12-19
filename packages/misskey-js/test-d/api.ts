@@ -43,10 +43,10 @@ describe('API', () => {
 		expectTypeOf(res2).toEqualTypeOf<Misskey.entities.UserDetailed[]>();
 
 		const res3 = await cli.request('users/show', { userId: 'xxxxxxxx', detail: false });
-		expectType<Misskey.entities.UserLite>(res3);
+		expectTypeOf(res3).toEqualTypeOf<Misskey.entities.UserLite>();
 
 		const res4 = await cli.request('users/show', { userIds: ['xxxxxxxx'], detail: false });
-		expectType<Misskey.entities.UserLite[]>(res4);
+		expectTypeOf(res4).toEqualTypeOf<Misskey.entities.UserLite[]>();
 	});
 
 	test('emoji copy and steal response types', async () => {
@@ -56,9 +56,9 @@ describe('API', () => {
 		});
 
 		const copied = await cli.request('admin/emoji/copy', { emojiId: 'xxxxxxxx' });
-		expectType<Misskey.entities.EmojiDetailed>(copied);
+		expectTypeOf(copied).toEqualTypeOf<Misskey.entities.EmojiDetailed>();
 
 		const stolen = await cli.request('admin/emoji/steal', { name: 'blobcat', host: 'example.test' });
-		expectType<Misskey.entities.EmojiDetailed>(stolen);
+		expectTypeOf(stolen).toEqualTypeOf<Misskey.entities.EmojiDetailed>();
 	});
 });

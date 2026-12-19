@@ -145,7 +145,8 @@ describe('User', () => {
 				strictEqual(aliceInB[prop], initial);
 			});
 
-			test('Change is sent to their followers', async () => {
+			// cheripia: ロックダウン機能は削除済み (#650, #860) で i/update により常に false/null に上書きされるため、isCat 以外は連合しない
+			test.skipIf(prop !== 'isCat')('Change is sent to their followers', async () => {
 				await bob.client.request('following/create', { userId: aliceInB.id });
 				// Update は「配送時点のフォロワー」にしか配送されないので、
 				// フォローが a.test 側に反映されてから i/update する

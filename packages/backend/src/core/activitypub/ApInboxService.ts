@@ -1352,13 +1352,13 @@ export class ApInboxService {
 
 	@bindThis
 	private async update(actor: MiRemoteUser, activity: IUpdate, resolver?: Resolver): Promise<string> {
-		const uri = getApId(activity);
+		const uri = typeof activity.id === 'string' ? activity.id : null;
 
 		if (actor.uri !== getApId(activity.actor)) {
 			return 'skip: invalid actor';
 		}
 
-		this.logger.debug(`Update: ${uri}`);
+		this.logger.debug(uri != null ? `Update: ${uri}` : 'Update');
 
 		// eslint-disable-next-line no-param-reassign
 		resolver ??= await this.apResolverService.createResolver();

@@ -20,7 +20,7 @@ describe('Channel', () => {
 		let channelId: string;
 
 		beforeAll(async () => {
-			const created = await api('channels/create', { name: 'pinned-notes-test-channel' }, alice);
+			const created = await api('channels/create', { name: 'pinned-notes-test-channel', username: randomString() }, alice);
 			assert.strictEqual(created.status, 200);
 			channelId = created.body.id;
 		});

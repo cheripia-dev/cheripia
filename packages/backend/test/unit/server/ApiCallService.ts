@@ -4,6 +4,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import * as dns from 'node:dns';
 import { PassThrough } from 'node:stream';
 import Fastify from 'fastify';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -108,7 +109,7 @@ describe('ApiCallService IP logging', () => {
 	let histories: Map<string, Set<string>>;
 
 	function logIp(userId: string, ip: string) {
-		service['logIp']({ ip } as FastifyRequest, { id: userId } as MiLocalUser);
+		return service['logIp']({ ip } as FastifyRequest, { id: userId } as MiLocalUser);
 	}
 
 	function insertedIps() {
@@ -116,6 +117,7 @@ describe('ApiCallService IP logging', () => {
 	}
 
 	beforeEach(() => {
+		vi.spyOn(dns.promises, 'reverse').mockRejectedValue(new Error('ENOTFOUND'));
 		values.mockReset();
 		histories = new Map();
 		const queryBuilder = {
@@ -134,10 +136,10 @@ describe('ApiCallService IP logging', () => {
 		});
 	});
 
-	test('records each IP of a user only once while it is remembered', () => {
-		logIp('alice', '192.0.2.1');
-		logIp('alice', '192.0.2.1');
-		logIp('alice', '192.0.2.2');
+	test('records each IP of a user only once while it is remembered', async () => {
+		await logIp('alice', '192.0.2.1');
+		await logIp('alice', '192.0.2.1');
+		await logIp('alice', '192.0.2.2');
 
 		expect(insertedIps()).toEqual(['alice/192.0.2.1', 'alice/192.0.2.2']);
 	});
@@ -151,14 +153,14 @@ describe('ApiCallService IP logging', () => {
 		expect(histories.size).toBe(0);
 	});
 
-	test('remembers at most 32 IPs per user, forgetting the oldest first', () => {
-		for (let i = 0; i < 33; i++) logIp('alice', `192.0.2.${i}`);
+	test('remembers at most 32 IPs per user, forgetting the oldest first', async () => {
+		for (let i = 0; i < 33; i++) await logIp('alice', `192.0.2.${i}`);
 
 		expect(histories.get('alice')!.size).toBe(32);
 		expect(histories.get('alice')!.has('192.0.2.0')).toBe(false);
 
 		// 忘れたIPは再度INSERTされる (ユニーク制約とorIgnoreにより記録内容は変わらない)
-		logIp('alice', '192.0.2.0');
+		await logIp('alice', '192.0.2.0');
 		expect(insertedIps().filter(x => x === 'alice/192.0.2.0')).toHaveLength(2);
 	});
 
@@ -238,7 +240,7 @@ describe('ApiCallService multipart requests', () => {
 
 		expect(res.statusCode).toBe(200);
 		expect(call).toHaveBeenCalledOnce();
-		expect(call.mock.calls[0][3]).toEqual({ i: 'token', name: 'a.png', comment: 'hello' });
+		expect(call.mock.calls[0][4]).toEqual({ i: 'token', name: 'a.png', comment: 'hello' });
 	});
 
 	test.each([

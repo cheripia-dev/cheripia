@@ -823,8 +823,8 @@ importers:
         specifier: 1.1.0
         version: 1.1.0
       '@dice-roller/rpg-dice-roller':
-        specifier: ^5.5.0
-        version: 5.5.4
+        specifier: 5.5.1
+        version: 5.5.1
       '@mcaptcha/core-glue':
         specifier: 0.1.0-alpha-5
         version: 0.1.0-alpha-5
@@ -1878,9 +1878,9 @@ packages:
     resolution: {integrity: sha512-kl6pH/D6SOCqArCVBcx7E45urbzBAPNr4xkMMaRAjrFSeI3y/s2+x78x5H0/UNr6F4GCgdxooTutPCNRymVzMg==}
     engines: {node: '>=22'}
 
-  '@dice-roller/rpg-dice-roller@5.5.4':
-    resolution: {integrity: sha512-CCr8HAuH710CAKdU9QA/XK5Dt94+M2DNO+ifAUT5x0577CzWoI7aQtX87N25CnrHj/L2ym/ijglxeI9jTF4pIw==}
-    engines: {node: ^26.0.0}
+  '@dice-roller/rpg-dice-roller@5.5.1':
+    resolution: {integrity: sha512-De5/UTjihpv639XJDBOCfwuOlzIInLqCeal5rpIY9C8Qh8oaNL2/5e0wa/0lcVZyy8m+BCn5zT4eZamCnguIXQ==}
+    engines: {node: '>=18.0'}
 
   '@digitalbazaar/http-client@4.4.0':
     resolution: {integrity: sha512-ODhCGmElUPmR3IR+KZmBNkRAFyjJ01rxvk2E+/qQ2h2EGPJH5k6bz3N24ympGc5+i4YCGk/ipIpmkwc0+iSmRg==}
@@ -6635,8 +6635,8 @@ packages:
     resolution: {integrity: sha512-/IXtbwEk5HTPyEwyKX6hGkYXxM9nbj64B+ilVJnC/R6B0pH5G4V3b0pVbL7DBj4tkhBAppbQUlf6F6Xl9LHu1g==}
     engines: {node: '>= 0.4'}
 
-  mathjs@15.3.0:
-    resolution: {integrity: sha512-btNnlM9hAaxg02qO6om/PxVHLHmI9r3xGoORaUQmMIxJ6JbmG54UFnZYh//ThofM/pHvbqDA+f5LaA6QSNO1hg==}
+  mathjs@14.9.1:
+    resolution: {integrity: sha512-xhqv8Xjf+caWG3WlaPekg4v8QFOR3D5+8ycfcjMcPcnCNDgAONQLaLfyGgrggJrcHx2yUGCpACRpiD4GmXwX+Q==}
     engines: {node: '>= 18'}
     hasBin: true
 
@@ -9418,9 +9418,9 @@ snapshots:
 
   '@cto.af/wtf8@1.0.1': {}
 
-  '@dice-roller/rpg-dice-roller@5.5.4':
+  '@dice-roller/rpg-dice-roller@5.5.1':
     dependencies:
-      mathjs: 15.3.0
+      mathjs: 14.9.1
       random-js: 2.1.0
 
   '@digitalbazaar/http-client@4.4.0':
@@ -14743,7 +14743,7 @@ snapshots:
 
   math-intrinsics@1.1.0: {}
 
-  mathjs@15.3.0:
+  mathjs@14.9.1:
     dependencies:
       '@babel/runtime': 7.29.19
       complex.js: 2.4.2

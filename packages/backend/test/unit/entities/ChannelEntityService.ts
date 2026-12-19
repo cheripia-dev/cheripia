@@ -7,10 +7,11 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { In } from 'typeorm';
 import { ChannelEntityService } from '@/core/entities/ChannelEntityService.js';
-import type { ChannelFavoritesRepository, ChannelFollowingsRepository, ChannelMutingRepository, ChannelsRepository, DriveFilesRepository, MiChannel, MiNote, NotesRepository } from '@/models/_.js';
+import type { ChannelFavoritesRepository, ChannelMutingRepository, FollowingsRepository, ChannelsRepository, DriveFilesRepository, MiChannel, MiNote, NotesRepository, UserProfilesRepository, UsersRepository } from '@/models/_.js';
 import type { DriveFileEntityService } from '@/core/entities/DriveFileEntityService.js';
 import type { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import type { IdService } from '@/core/IdService.js';
+import type { DriveService } from '@/core/DriveService.js';
 
 describe('ChannelEntityService pinned notes', () => {
 	const pinIds = Array.from({ length: 50 }, (_, i) => `note${i}`);
@@ -35,12 +36,15 @@ describe('ChannelEntityService pinned notes', () => {
 		channels.find.mockResolvedValue([]);
 		const driveFiles = mock<DriveFilesRepository>();
 		driveFiles.findBy.mockResolvedValue([]);
+		const users = mock<UsersRepository>();
+		users.findBy.mockResolvedValue([]);
 		const ids = mock<IdService>();
 		ids.parse.mockReturnValue({ date: new Date(0) });
 
 		service = new ChannelEntityService(
-			channels, mock<ChannelFollowingsRepository>(), mock<ChannelFavoritesRepository>(),
-			mock<ChannelMutingRepository>(), notes, driveFiles, noteEntities, mock<DriveFileEntityService>(), ids,
+			channels, mock<FollowingsRepository>(), mock<ChannelFavoritesRepository>(),
+			mock<ChannelMutingRepository>(), notes, driveFiles, mock<UserProfilesRepository>(),
+			users, noteEntities, mock<DriveFileEntityService>(), ids, mock<DriveService>(),
 		);
 	});
 

@@ -340,7 +340,7 @@ export class HttpRequestService {
 
 			const bearcaps = url.startsWith('bear:?') ? this.parseBearcaps(url) : undefined;
 
-			const res = await fetch(bearcaps?.url ?? url, {
+			res = await fetch(bearcaps?.url ?? url, {
 				method: args.method ?? 'GET',
 				headers: {
 					'User-Agent': this.config.userAgent,

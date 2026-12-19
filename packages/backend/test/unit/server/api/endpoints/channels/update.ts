@@ -6,10 +6,14 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import ChannelsUpdate from '@/server/api/endpoints/channels/update.js';
-import type { ChannelsRepository, DriveFilesRepository, MiChannel } from '@/models/_.js';
+import type { ChannelsRepository, DriveFilesRepository, MiChannel, NotesRepository, UserNotePiningsRepository, UserProfilesRepository, UsersRepository } from '@/models/_.js';
 import type { MiLocalUser } from '@/models/User.js';
 import type { ChannelEntityService } from '@/core/entities/ChannelEntityService.js';
 import type { RoleService } from '@/core/RoleService.js';
+import type { NotePiningService } from '@/core/NotePiningService.js';
+import type { GlobalEventService } from '@/core/GlobalEventService.js';
+import type { HashtagService } from '@/core/HashtagService.js';
+import type { DriveFileEntityService } from '@/core/entities/DriveFileEntityService.js';
 
 describe('channels/update pinned notes', () => {
 	const channelId = 'channel1';
@@ -21,32 +25,45 @@ describe('channels/update pinned notes', () => {
 
 	beforeEach(() => {
 		channels = mock<ChannelsRepository>();
-		channels.findOneBy.mockResolvedValue(mock<MiChannel>({ id: channelId, userId: owner.id }));
+		channels.findOneBy.mockResolvedValue(mock<MiChannel>({ id: channelId, userId: owner.id, host: null, actorId: null }));
 		const roles = mock<RoleService>();
 		roles.isModerator.mockResolvedValue(false);
-		endpoint = new ChannelsUpdate(channels, mock<DriveFilesRepository>(), mock<ChannelEntityService>(), roles);
+		endpoint = new ChannelsUpdate(
+			channels,
+			mock<DriveFilesRepository>(),
+			mock<NotesRepository>(),
+			mock<UsersRepository>(),
+			mock<UserNotePiningsRepository>(),
+			mock<UserProfilesRepository>(),
+			mock<ChannelEntityService>(),
+			mock<NotePiningService>(),
+			mock<GlobalEventService>(),
+			mock<HashtagService>(),
+			mock<DriveFileEntityService>(),
+			roles,
+		);
 	});
 
 	test('accepts a list at the limit without changing its order', async () => {
-		await endpoint.exec({ channelId, pinnedNoteIds: pinIds }, owner, null);
+		await endpoint.exec({ channelId, pinnedNoteIds: pinIds }, owner, null, null);
 
 		expect(channels.update).toHaveBeenCalledWith(channelId, { pinnedNoteIds: pinIds });
 	});
 
 	test('rejects a list above the limit before saving it', async () => {
-		await expect(endpoint.exec({ channelId, pinnedNoteIds: [...pinIds, 'extra'] }, owner, null))
+		await expect(endpoint.exec({ channelId, pinnedNoteIds: [...pinIds, 'extra'] }, owner, null, null))
 			.rejects.toMatchObject({ code: 'INVALID_PARAM' });
 		expect(channels.update).not.toHaveBeenCalled();
 	});
 
 	test('rejects duplicate pins before saving them', async () => {
-		await expect(endpoint.exec({ channelId, pinnedNoteIds: ['note1', 'note1'] }, owner, null))
+		await expect(endpoint.exec({ channelId, pinnedNoteIds: ['note1', 'note1'] }, owner, null, null))
 			.rejects.toMatchObject({ code: 'INVALID_PARAM' });
 		expect(channels.update).not.toHaveBeenCalled();
 	});
 
 	test('allows the owner to clear all pins', async () => {
-		await endpoint.exec({ channelId, pinnedNoteIds: [] }, owner, null);
+		await endpoint.exec({ channelId, pinnedNoteIds: [] }, owner, null, null);
 
 		expect(channels.update).toHaveBeenCalledWith(channelId, { pinnedNoteIds: [] });
 	});

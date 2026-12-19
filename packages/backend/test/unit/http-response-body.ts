@@ -78,7 +78,7 @@ describe('HTTP response body lifecycle', () => {
 		const userKeypairService = {
 			getUserKeypair: async userId => ({ ...keypair, userId, user: null }),
 		} as UserKeypairService;
-		return new ApRequestService(config, userKeypairService, service, new LoggerService(), utilityService);
+		return new ApRequestService(config, userKeypairService, service, new LoggerService(config, null), utilityService);
 	}
 
 	async function expectDiscarded(path: string, origin = url) {
