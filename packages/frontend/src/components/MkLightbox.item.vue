@@ -475,7 +475,7 @@ function zoomInTo(x: number, y: number, factor = 1.1, withAnimation = false, cla
 		};
 }
 
-function resetToNeutral(withAnimation = true) {
+function resetToNeutral(withAnimation = animationEnabled) {
 	if (rootEl.value == null) return;
 
 	isZooming.value = false;
@@ -545,7 +545,7 @@ function onZoomGestureEnd() {
 		return;
 	}
 
-	enableTransition.value = true;
+	enableTransition.value = animationEnabled;
 	transform.value = clampedTransform;
 }
 

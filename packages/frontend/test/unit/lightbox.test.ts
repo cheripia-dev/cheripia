@@ -82,6 +82,7 @@ beforeEach(() => {
 afterEach(() => {
 	cleanup();
 	vi.restoreAllMocks();
+	preferState.animation = undefined;
 });
 
 describe('Lightbox pinch zoom', () => {
@@ -118,6 +119,44 @@ describe('Lightbox pinch zoom', () => {
 		await pointer(view.main, 'pointerup', 100, 200);
 		expect(view.emitted('close')).toBeUndefined();
 		expect(view.transformer.style.transform).toContain('scale(1)');
+	});
+});
+
+describe('Lightbox reduced animation', () => {
+	test('does not enable transition when a pinch resets to neutral while animation is disabled', async () => {
+		preferState.animation = false;
+		const view = setup();
+
+		await pinch(view.main, 222);
+		expect(view.transformer.className).not.toContain('transition');
+	});
+
+	test('does not enable transition when a pinch is clamped while animation is disabled', async () => {
+		preferState.animation = false;
+		const view = setup();
+
+		await movePinch(view.main, 1000);
+		await pointer(view.main, 'pointerup', 1000, 200, 2);
+		expect(view.transformer.className).not.toContain('transition');
+	});
+
+	test('does not enable transition when a vertical swipe is cancelled while animation is disabled', async () => {
+		preferState.animation = false;
+		const view = setup();
+
+		await pointer(view.main, 'pointerdown', 200, 200);
+		await pointer(view.main, 'pointermove', 200, 190);
+		await pointer(view.main, 'pointermove', 200, 180);
+		await pointer(view.main, 'pointercancel', 200, 180);
+		expect(view.transformer.className).not.toContain('transition');
+	});
+
+	test('enables transition when a pinch resets to neutral while animation is enabled', async () => {
+		preferState.animation = true;
+		const view = setup();
+
+		await pinch(view.main, 222);
+		expect(view.transformer.className).toContain('transition');
 	});
 });
 

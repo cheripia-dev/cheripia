@@ -6,7 +6,7 @@ import openapiTS, { astToString } from 'openapi-typescript';
 import ts from 'typescript';
 import { removeNeverPropertiesFromAST } from './ast-transformer.js';
 import type { OpenAPI3, OperationObject, PathItemObject } from 'openapi-typescript';
-import type { OpenAPIV3_1 } from 'openapi-types';
+import type { Document, RequestBodyObject, ResponseObject } from '@scalar/openapi-types/3.1';
 
 async function generateBaseTypes(
 	openApiDocs: Document,
