@@ -402,7 +402,25 @@ export class Autocomplete {
 			// キャレットを戻す
 			nextTick(() => {
 				this.textarea.focus();
-				const pos = trimmedBefore.length + props.value.length;
+				const pos = trimmedBefore.length + (props.value.length + (
+					props.value.includes('bold')
+						? -1
+						: props.value.includes('strike')
+							?	-4
+							: props.value.includes('italic')
+								? -3
+								: props.value.includes('small') || props.value.includes('center') || props.value.includes('plain')
+									? 2
+									: props.value.includes('inlinecode')
+										? -9
+										: props.value.includes('blockcode')
+											? -5
+											: props.value.includes('mathinline')
+												? -8
+												: props.value.includes('mathblock')
+													? -7
+													: 3
+				));
 				this.textarea.setSelectionRange(pos, pos);
 			});
 		}
