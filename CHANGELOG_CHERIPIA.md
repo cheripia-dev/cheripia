@@ -1,3 +1,19 @@
+## 1.15.0
+Cherrypick 4.17.0  
+Misskey 2026.12.0
+
+### Release Date
+2026-12-23
+
+### General
+- Misskey 2026.12.0 のマージ [#63](https://github.com/cheripia-dev/cheripia/pull/63)
+- Feat: アバターデコレーションをActivityPub的な方法で連合させる [#35](https://github.com/cheripia-dev/cheripia/pull/35)
+
+### Client
+
+### Server
+- Change: Node.js の最低動作バージョンを 24.24.0 / 26.15.1 に引き上げ [#61](https://github.com/cheripia-dev/cheripia/pull/61)
+
 ## 1.14.0
 Cherrypick 4.17.0  
 Misskey 2026.11.1
