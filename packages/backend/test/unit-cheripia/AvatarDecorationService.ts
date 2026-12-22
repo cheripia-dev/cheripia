@@ -1185,28 +1185,22 @@ describe('AvatarDecorationService', () => {
 			}
 		}
 
-		test('getAllは各scopeの定義行を過不足なく返し、getDecorationsByIdsは同じ行をidで引く(ハッシュ索引で行が失われない)', async () => {
+		test('getAllはlocalの定義行だけを過不足なく返しリモート行は含まず、getDecorationsByIdsは同じ行をidで引く(ハッシュ索引で行が失われない)', async () => {
 			const host = uniqueHost();
 			const localA = await insertRow(null);
 			const localB = await insertRow(null);
 			const remoteRow = await insertRow(host);
 			flushCaches();
 			try {
-				const localIds = (await avatarDecorationService.getAll('local')).map(d => d.id);
-				const remoteIds = (await avatarDecorationService.getAll('remoteOnly')).map(d => d.id);
-				const withRemoteIds = (await avatarDecorationService.getAll('withRemote')).map(d => d.id);
+				const localIds = (await avatarDecorationService.getAll()).map(d => d.id);
 
 				expect(localIds).toContain(localA.id);
 				expect(localIds).toContain(localB.id);
+				// リモートの定義行は行数に上限が無く、getAllの配列には含めない
 				expect(localIds).not.toContain(remoteRow.id);
-				expect(remoteIds).toContain(remoteRow.id);
-				expect(remoteIds).not.toContain(localA.id);
-				expect(withRemoteIds).toContain(localA.id);
-				expect(withRemoteIds).toContain(localB.id);
-				expect(withRemoteIds).toContain(remoteRow.id);
 
 				// 2回目はキャッシュヒット。索引化で全件が落ちないこと(順序はDB依存なので比較しない)
-				const cachedLocalIds = (await avatarDecorationService.getAll('local')).map(d => d.id);
+				const cachedLocalIds = (await avatarDecorationService.getAll()).map(d => d.id);
 				expect(cachedLocalIds).toHaveLength(localIds.length);
 				expect(cachedLocalIds).toContain(localA.id);
 				expect(cachedLocalIds).toContain(localB.id);
@@ -1288,7 +1282,7 @@ describe('AvatarDecorationService', () => {
 				// 2ホストの索引とローカルcacheを埋める
 				expect([...(await avatarDecorationService.getDecorationsByIds({ host: hostA }, [rowA.id])).keys()]).toEqual([rowA.id]);
 				expect([...(await avatarDecorationService.getDecorationsByIds({ host: hostB }, [rowB.id])).keys()]).toEqual([rowB.id]);
-				await avatarDecorationService.getAll('local');
+				await avatarDecorationService.getAll();
 				const localIndexBefore = avatarDecorationService.cache.get();
 				expect(localIndexBefore).not.toBeUndefined();
 
@@ -1314,7 +1308,7 @@ describe('AvatarDecorationService', () => {
 			try {
 				expect([...(await avatarDecorationService.getDecorationsByIds({ host: hostA }, [rowA.id])).keys()]).toEqual([rowA.id]);
 				expect([...(await avatarDecorationService.getDecorationsByIds({ host: hostB }, [rowB.id])).keys()]).toEqual([rowB.id]);
-				await avatarDecorationService.getAll('local');
+				await avatarDecorationService.getAll();
 				const localIndexBefore = avatarDecorationService.cache.get();
 				expect(localIndexBefore).not.toBeUndefined();
 
@@ -1353,7 +1347,7 @@ describe('AvatarDecorationService', () => {
 				// 両hostの索引とローカルcacheを埋める(孤児行も索引に載る)
 				expect([...(await avatarDecorationService.getDecorationsByIds({ host: hostA }, [orphanRowA.id])).keys()]).toEqual([orphanRowA.id]);
 				expect([...(await avatarDecorationService.getDecorationsByIds({ host: hostB }, [rowB.id])).keys()]).toEqual([rowB.id]);
-				await avatarDecorationService.getAll('local');
+				await avatarDecorationService.getAll();
 				const localIndexBefore = avatarDecorationService.cache.get();
 				expect(localIndexBefore).not.toBeUndefined();
 

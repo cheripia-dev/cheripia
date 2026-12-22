@@ -6,7 +6,7 @@
 import { Inject, Injectable, OnApplicationShutdown } from '@nestjs/common';
 import promiseLimit from 'promise-limit';
 import * as Redis from 'ioredis';
-import { DataSource, IsNull, Not } from 'typeorm';
+import { DataSource, IsNull } from 'typeorm';
 import type { AvatarDecorationsRepository, InstancesRepository, UsersRepository, MiAvatarDecoration, MiUser } from '@/models/_.js';
 import { IdService } from '@/core/IdService.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
@@ -863,8 +863,8 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 
 	/**
 	 * 全ホストのリモート索引を捨てる。
-	 * 影響するhostを特定できない無効化(ローリングデプロイ中の旧プロセスからのbodyなしイベント、
-	 * getAll(flushCache=true) の remote系scope)でのみ使う過剰なフォールバック。
+	 * 影響するhostを特定できない無効化(ローリングデプロイ中の旧プロセスからのbodyなしイベント)で
+	 * しか使わない過剰なフォールバック。
 	 */
 	@bindThis
 	private flushAllRemoteCache(): void {
@@ -897,38 +897,16 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 	}
 
 	/**
-	 * scopeの全デコレーション定義行を配列として返す。
-	 * 集合全体を列挙する呼び出し側(管理画面やget-avatar-decorations)向けで、
+	 * ローカル(hostがnull)の全デコレーション定義行を配列として返す。
+	 * 集合全体を列挙する呼び出し側(get-avatar-decorationsの公開カタログ)向けで、
 	 * 呼び出しのたびにキャッシュ済みのハッシュテーブルから新しい配列を実体化する。
 	 * 一部だけを引く呼び出し側はgetDecorationsByIds()を使うこと。
-	 * @deprecated remoteOnly / withRemote は非推奨。host単位のキャッシュが導入されたため、
-	 * remote系scopeはキャッシュを使わず全リモート行を直接DBから実体化する(行数は無制限でコストが高い)。
-	 * 本番の呼び出し箇所は local のみを使うこと。
+	 * リモートの定義行は行数に上限が無く配列として実体化できないため列挙しない
+	 * (管理画面では admin/avatar-decorations/list-remote が repository を直接ページングして列挙する)。
 	 */
 	@bindThis
-	public async getAll(scope: 'local' | 'withRemote' | 'remoteOnly', flushCache = false): Promise<MiAvatarDecoration[]> {
-		if (flushCache) {
-			if (scope === 'local' || scope === 'withRemote') {
-				this.cache.delete();
-			}
-			if (scope === 'withRemote' || scope === 'remoteOnly') {
-				this.flushAllRemoteCache();
-			}
-		}
-
-		switch (scope) {
-			case 'local':
-				return Array.from((await this.fetchLocalIndex()).values());
-
-			case 'withRemote':
-				return [
-					...Array.from((await this.fetchLocalIndex()).values()),
-					...await this.avatarDecorationsRepository.find({ where: { host: Not(IsNull()) } }),
-				];
-
-			case 'remoteOnly':
-				return await this.avatarDecorationsRepository.find({ where: { host: Not(IsNull()) } });
-		}
+	public async getAll(): Promise<MiAvatarDecoration[]> {
+		return Array.from((await this.fetchLocalIndex()).values());
 	}
 
 	@bindThis

@@ -320,7 +320,7 @@ describe.runIf(process.env.DECORATION_BENCH === 'true')('AvatarDecorationBench: 
 	}, 300000);
 
 	test('計測: renderDecorations 配信側シリアライズ(ローカルユーザー/4参照、10k呼出し)', async () => {
-		// 配信側はローカルユーザーのみ。getAll('local')キャッシュに載る規模で測る
+		// 配信側はローカルユーザーのみ。local索引(cache)に載る規模で測る
 		const localDecos = await Promise.all(Array.from({ length: 4 }, async (_, j) =>
 			avatarDecorationsRepository.insertOne({
 				id: genAidx(Date.now()),
