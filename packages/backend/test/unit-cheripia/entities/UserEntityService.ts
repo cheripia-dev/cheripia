@@ -426,7 +426,7 @@ describe('UserEntityService', () => {
 					host: 'remote.example.com',
 					remoteId: 'remote-id',
 				});
-				avatarDecorationService.cacheRemote.delete();
+				avatarDecorationService.remoteCacheByHost.delete('remote.example.com');
 
 				const user = await createUser({
 					host: 'remote.example.com',
@@ -454,7 +454,7 @@ describe('UserEntityService', () => {
 						remoteId: `remote-id-${name}`,
 					}));
 				}
-				avatarDecorationService.cacheRemote.delete();
+				avatarDecorationService.remoteCacheByHost.delete('remote.example.com');
 
 				try {
 					const user = await createUser({
@@ -470,7 +470,7 @@ describe('UserEntityService', () => {
 					expect(packed.avatarDecorations.map(d => d.id)).toEqual([inserted[1].id, inserted[0].id]);
 				} finally {
 					for (const row of inserted) await avatarDecorationsRepository.delete({ id: row.id });
-					avatarDecorationService.cacheRemote.delete();
+					avatarDecorationService.remoteCacheByHost.delete('remote.example.com');
 				}
 			});
 		});

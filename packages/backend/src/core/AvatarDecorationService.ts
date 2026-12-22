@@ -12,7 +12,7 @@ import { IdService } from '@/core/IdService.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { DI } from '@/di-symbols.js';
 import { bindThis } from '@/decorators.js';
-import { MemorySingleCache } from '@/misc/cache.js';
+import { MemoryKVCache, MemorySingleCache } from '@/misc/cache.js';
 import type { GlobalEvents } from '@/core/GlobalEventService.js';
 import { ModerationLogService } from '@/core/ModerationLogService.js';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
@@ -125,7 +125,8 @@ export type AvatarDecorationIndex = Map<MiAvatarDecoration['id'], MiAvatarDecora
 @Injectable()
 export class AvatarDecorationService implements OnApplicationShutdown {
 	public cache: MemorySingleCache<AvatarDecorationIndex>;
-	public cacheRemote: MemorySingleCache<AvatarDecorationIndex>;
+	// リモート定義行の索引。全ホストを1個のテーブルに載せるとメモリが際限なく増えるためhost単位のKVキャッシュ
+	public remoteCacheByHost: MemoryKVCache<AvatarDecorationIndex>;
 	// cleanUnusedRemoteDecorationsの参照id展開チャンクサイズ(ユーザー数)。テストで小さくできる
 	public cleanupReferencedChunkUsers = CLEANUP_REFERENCED_CHUNK_USERS_DEFAULT;
 
@@ -157,7 +158,7 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 		private httpRequestService: HttpRequestService,
 	) {
 		this.cache = new MemorySingleCache<AvatarDecorationIndex>(1000 * 60 * 30); // 30min
-		this.cacheRemote = new MemorySingleCache<AvatarDecorationIndex>(1000 * 60 * 30); // 30min
+		this.remoteCacheByHost = new MemoryKVCache<AvatarDecorationIndex>(1000 * 60 * 30); // 30min
 
 		this.redisForSub.on('message', this.onMessage);
 	}
@@ -167,14 +168,22 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 		const obj = JSON.parse(data);
 
 		if (obj.channel === 'internal') {
-			const { type, body: _ } = obj.message as GlobalEvents['internal']['payload'];
+			const { type } = obj.message as GlobalEvents['internal']['payload'];
 			switch (type) {
 				case 'avatarDecorationCreated':
 				case 'avatarDecorationUpdated':
 				case 'avatarDecorationDeleted': {
-					this.cache.delete();
-					// create()/update()はリモートデコレーション(host付き行)にも使われるため、他プロセスでもcacheRemoteを破棄する
-					this.cacheRemote.delete();
+					// payloadには変更された行そのものが載っているので、そのhostの索引だけを捨てる(他のhostは保持)。
+					// bodyなし(null)のavatarDecorationDeletedはローリングデプロイ中の旧プロセス
+					// (host単位キャッシュ導入前)から届くので、影響hostを特定できない場合は全リモート索引を捨てる
+					const body = (obj.message as { body?: { host: MiAvatarDecoration['host'] } | null }).body;
+					if (body == null) this.flushAllRemoteCache();
+					else this.invalidateDecorationCache(body.host);
+					break;
+				}
+				case 'remoteAvatarDecorationsInvalidated': {
+					const { body } = obj.message as { type: 'remoteAvatarDecorationsInvalidated', body: { host: string } };
+					this.invalidateDecorationCache(body.host);
 					break;
 				}
 				default:
@@ -360,7 +369,7 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 				if (changed) {
 					try {
 						await this.update(definition.id, decorationData);
-						this.cacheRemote.delete();
+						this.invalidateDecorationCache(userHost);
 					} catch (err) {
 						// (host, rawUrl)のUNIQUE制約に違反: 同じ画像URLの行が既に存在する。
 						// 失敗せずにその既存行へ集約し、既に存在していた行のremoteIdは上書きしない
@@ -432,7 +441,7 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 				const created = await this.avatarDecorationsRepository.findOneBy({ id: insertedIds[0].id });
 				if (created != null) {
 					this.globalEventService.publishInternalEvent('avatarDecorationCreated', created);
-					this.cacheRemote.delete();
+					this.invalidateDecorationCache(created.host);
 					return { decoration: created, inserted: true };
 				}
 			}
@@ -598,7 +607,7 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 						description: decorationData.description,
 						url: decorationData.url,
 					});
-					this.cacheRemote.delete();
+					this.invalidateDecorationCache(userHost);
 				}
 			}
 
@@ -773,11 +782,9 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 					deletedInHost += orphans.length;
 				}
 
-				// 各プロセスのcacheRemoteを無効化するためdeletedイベントを発行する(実行後の古いキャッシュを破棄する)。
-				// 購読側(AvatarDecorationService.onMessage)はpayloadを読まずキャッシュ破棄だけするので、
-				// 削除行数に関わらずホスト単位で1回発行すれば行ごとに発行したのと同じ効果がある。
-				// 行ごとに発行すると1実行で最大1000万件(CLEANUP_MAX_HOSTS_PER_RUN × バッチ上限 × バッチサイズ)のRedis PUBLISHになる
-				if (deletedInHost > 0) this.globalEventService.publishInternalEvent('avatarDecorationDeleted');
+				// 各プロセスのhost単位リモートキャッシュを無効化するため、影響hostを載せた専用イベントを発行する(行は載せない)。
+				// 行ごとに発行すると1実行で最大1000万件のRedis PUBLISHになる
+				if (deletedInHost > 0) this.globalEventService.publishInternalEvent('remoteAvatarDecorationsInvalidated', { host });
 
 				// 保持期間内(取り込み処理と並行中の可能性あり)やバッチ上限で未削除の未参照行が残る場合は、
 				// 次回以降のジョブで処理できるようホストを再マークする(LIMIT 1で存在確認のみ)
@@ -814,10 +821,8 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 
 	/**
 	 * デコレーション定義行をidをキーとするハッシュテーブルへ展開する。
-	 * 展開はキャッシュを埋めるとき(既定30分に1回)だけ走る。単純な配列のままにすると、
-	 * pack / renderDecorations を呼ぶたびに装備数 × 全定義行数をスキャンすることになる。
-	 * 特にリモート定義行のcacheRemoteはホスト数に応じて際限なく増えるため、
-	 * 大規模インスタンスではユーザー表示の主要コストが配列スキャンになる。
+	 * 展開はキャッシュを埋めるとき(hostならTTL切れ/無効化後、localなら既定30分に1回)だけ走る。
+	 * 単純な配列のままにすると、pack / renderDecorations を呼ぶたびに装備数 × 定義行数をスキャンすることになる。
 	 */
 	@bindThis
 	private toIndex(rows: MiAvatarDecoration[]): AvatarDecorationIndex {
@@ -831,11 +836,41 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 		));
 	}
 
+	/**
+	 * 1ホストのリモート定義行だけから索引を作り、host単位のKVキャッシュに保持する。
+	 * where: { host } は既存の (host, md5(rawUrl)) 式インデックスの先頭列で引ける。
+	 */
 	@bindThis
-	private fetchRemoteIndex(): Promise<AvatarDecorationIndex> {
-		return this.cacheRemote.fetch(async () => this.toIndex(
-			await this.avatarDecorationsRepository.find({ where: { host: Not(IsNull()) } }),
+	private fetchHostIndex(host: string): Promise<AvatarDecorationIndex> {
+		return this.remoteCacheByHost.fetch(host, async () => this.toIndex(
+			await this.avatarDecorationsRepository.find({ where: { host } }),
 		));
+	}
+
+	/**
+	 * デコレーション定義行の変更が影響するhostのキャッシュだけを無効化する。
+	 * ローカル行(hostがnull)はcacheのみ、リモート行はそのhostのエントリだけ捨てる(他のhostの索引は保持)。
+	 * リモート側の無効化はこのヘルパーに集約し、host指定漏れが起きないようにする。
+	 */
+	@bindThis
+	private invalidateDecorationCache(host: MiAvatarDecoration['host']): void {
+		if (host == null) {
+			this.cache.delete();
+		} else {
+			this.remoteCacheByHost.delete(host);
+		}
+	}
+
+	/**
+	 * 全ホストのリモート索引を捨てる。
+	 * 影響するhostを特定できない無効化(ローリングデプロイ中の旧プロセスからのbodyなしイベント、
+	 * getAll(flushCache=true) の remote系scope)でのみ使う過剰なフォールバック。
+	 */
+	@bindThis
+	private flushAllRemoteCache(): void {
+		for (const [host] of this.remoteCacheByHost.entries) {
+			this.remoteCacheByHost.delete(host);
+		}
 	}
 
 	/**
@@ -846,12 +881,12 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 	 */
 	@bindThis
 	public async getDecorationsByIds(
-		scope: 'local' | 'remoteOnly',
+		scope: 'local' | { host: string },
 		ids: readonly MiAvatarDecoration['id'][],
 	): Promise<AvatarDecorationIndex> {
 		if (ids.length === 0) return new Map();
 
-		const index = scope === 'local' ? await this.fetchLocalIndex() : await this.fetchRemoteIndex();
+		const index = scope === 'local' ? await this.fetchLocalIndex() : await this.fetchHostIndex(scope.host);
 		const found: AvatarDecorationIndex = new Map();
 		for (const id of ids) {
 			if (found.has(id)) continue;
@@ -866,7 +901,9 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 	 * 集合全体を列挙する呼び出し側(管理画面やget-avatar-decorations)向けで、
 	 * 呼び出しのたびにキャッシュ済みのハッシュテーブルから新しい配列を実体化する。
 	 * 一部だけを引く呼び出し側はgetDecorationsByIds()を使うこと。
-	 * remoteOnlyの行数は無制限で、実体化のコストが高いため。
+	 * @deprecated remoteOnly / withRemote は非推奨。host単位のキャッシュが導入されたため、
+	 * remote系scopeはキャッシュを使わず全リモート行を直接DBから実体化する(行数は無制限でコストが高い)。
+	 * 本番の呼び出し箇所は local のみを使うこと。
 	 */
 	@bindThis
 	public async getAll(scope: 'local' | 'withRemote' | 'remoteOnly', flushCache = false): Promise<MiAvatarDecoration[]> {
@@ -875,7 +912,7 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 				this.cache.delete();
 			}
 			if (scope === 'withRemote' || scope === 'remoteOnly') {
-				this.cacheRemote.delete();
+				this.flushAllRemoteCache();
 			}
 		}
 
@@ -886,11 +923,11 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 			case 'withRemote':
 				return [
 					...Array.from((await this.fetchLocalIndex()).values()),
-					...Array.from((await this.fetchRemoteIndex()).values()),
+					...await this.avatarDecorationsRepository.find({ where: { host: Not(IsNull()) } }),
 				];
 
 			case 'remoteOnly':
-				return Array.from((await this.fetchRemoteIndex()).values());
+				return await this.avatarDecorationsRepository.find({ where: { host: Not(IsNull()) } });
 		}
 	}
 
@@ -960,6 +997,7 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 	@bindThis
 	public dispose(): void {
 		this.redisForSub.off('message', this.onMessage);
+		this.remoteCacheByHost.dispose();
 	}
 
 	@bindThis
