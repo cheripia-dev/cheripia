@@ -521,16 +521,21 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 
 			if (ps.avatarDecorations) {
 				policies ??= await this.roleService.getUserPolicies(user.id);
-				const decorations = await this.avatarDecorationService.getAll('local', false);
-				const myRoles = await this.roleService.getUserRoles(user.id);
-				const allRoles = await this.roleService.getRoles();
-				const decorationIds = decorations
-					.filter(d => d.roleIdsThatCanBeUsedThisDecoration.filter(roleId => allRoles.some(r => r.id === roleId)).length === 0 || myRoles.some(r => d.roleIdsThatCanBeUsedThisDecoration.includes(r.id)))
-					.map(d => d.id);
-
 				if (ps.avatarDecorations.length > policies.avatarDecorationLimit) throw new ApiError(meta.errors.restrictedByRole);
 
-				updates.avatarDecorations = ps.avatarDecorations.filter(d => decorationIds.includes(d.id)).map(d => ({
+				// 装備可能な定義行の全集合を実体化せず、装備を要求されたidだけを引く
+				const decorations = await this.avatarDecorationService.getDecorationsByIds('local', ps.avatarDecorations.map(d => d.id));
+				const myRoles = await this.roleService.getUserRoles(user.id);
+				const allRoles = await this.roleService.getRoles();
+
+				updates.avatarDecorations = ps.avatarDecorations.filter(d => {
+					const decoration = decorations.get(d.id);
+					// 定義行が無いid(リモート行、または既に削除された行)は黙って除外する
+					if (decoration == null) return false;
+					// 実在するロールを1つも参照していない定義は誰でも装備できる
+					return decoration.roleIdsThatCanBeUsedThisDecoration.filter(roleId => allRoles.some(r => r.id === roleId)).length === 0 ||
+						myRoles.some(r => decoration.roleIdsThatCanBeUsedThisDecoration.includes(r.id));
+				}).map(d => ({
 					id: d.id,
 					angle: d.angle ?? 0,
 					flipH: d.flipH ?? false,

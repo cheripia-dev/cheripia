@@ -16,6 +16,7 @@ import { MockResolver } from '../misc/mock-resolver.js';
 import type { IActor, IApDocument, ICollection, IObject, IPost } from '@/core/activitypub/type.js';
 import type { MiRemoteUser } from '@/models/User.js';
 import type { MiDriveFile } from '@/models/DriveFile.js';
+import type { Config } from '@/config.js';
 import { ApImageService } from '@/core/activitypub/models/ApImageService.js';
 import { ApNoteService } from '@/core/activitypub/models/ApNoteService.js';
 import { ApPersonService } from '@/core/activitypub/models/ApPersonService.js';
@@ -27,7 +28,6 @@ import { CoreModule } from '@/core/CoreModule.js';
 import { FederatedInstanceService } from '@/core/FederatedInstanceService.js';
 import { LoggerService } from '@/core/LoggerService.js';
 import { MiEmoji, MiMeta, MiNote, UserProfilesRepository, UsersRepository, DriveFilesRepository } from '@/models/_.js';
-import type { Config } from '@/config.js';
 import { DI } from '@/di-symbols.js';
 import { secureRndstr } from '@/misc/secure-rndstr.js';
 import { DownloadService } from '@/core/DownloadService.js';
@@ -288,6 +288,65 @@ describe('ActivityPub', () => {
 
 			const updatedUser = await personService.fetchPerson(actor.id);
 			assert.deepStrictEqual(updatedUser?.alsoKnownAs, [updatedActor.alsoKnownAs]);
+		});
+	});
+
+	describe('_cheripia_decorations field', () => {
+		test('保存可能なhttp(s)のコレクションURIをdecorationsUriへ保存する', async () => {
+			const actor = createRandomActor();
+			const collectionUri = `${host}/collections/${secureRndstr(8).toLowerCase()}/decorations`;
+			resolver.register(actor.id, { ...actor, _cheripia_decorations: collectionUri });
+			resolver.register(collectionUri, {
+				id: collectionUri,
+				type: 'OrderedCollection',
+				totalItems: 0,
+				orderedItems: [],
+			});
+
+			const user = await personService.createPerson(actor.id, resolver);
+
+			const stored = await usersRepository.findOneByOrFail({ id: user.id });
+			assert.strictEqual(stored.decorationsUri, collectionUri);
+		});
+
+		test('NUL入り・513文字・非http(s)のURIは保存せず、ユーザー作成は成功する', async () => {
+			const invalidUris = [
+				`${host}/collections/${secureRndstr(8).toLowerCase()}\u0000/decorations`,
+				`${host}/${'a'.repeat(513)}`,
+				'javascript:alert(1)',
+			];
+
+			for (const decorationsUri of invalidUris) {
+				const actor = createRandomActor();
+				resolver.register(actor.id, { ...actor, _cheripia_decorations: decorationsUri });
+
+				const user = await personService.createPerson(actor.id, resolver);
+
+				const stored = await usersRepository.findOneByOrFail({ id: user.id });
+				assert.strictEqual(stored.decorationsUri, null);
+			}
+		});
+
+		test('更新で_cheripia_decorationsが無くなった場合はdecorationsUriをNULLへ戻す', async () => {
+			const actor = createRandomActor();
+			const collectionUri = `${host}/collections/${secureRndstr(8).toLowerCase()}/decorations`;
+			resolver.register(actor.id, { ...actor, _cheripia_decorations: collectionUri });
+			resolver.register(collectionUri, {
+				id: collectionUri,
+				type: 'OrderedCollection',
+				totalItems: 0,
+				orderedItems: [],
+			});
+			const created = await personService.createPerson(actor.id, resolver);
+			const before = await usersRepository.findOneByOrFail({ id: created.id });
+			assert.strictEqual(before.decorationsUri, collectionUri);
+
+			// フィールドを持たないActorで更新する
+			resolver.register(actor.id, actor);
+			await personService.updatePerson(actor.id, resolver, actor);
+
+			const after = await usersRepository.findOneByOrFail({ id: created.id });
+			assert.strictEqual(after.decorationsUri, null);
 		});
 	});
 

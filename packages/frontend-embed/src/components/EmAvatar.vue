@@ -22,10 +22,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 		</div>
 	</div>
-	<img
+	<div
 		v-for="decoration in decorations ?? user.avatarDecorations"
 		:class="[$style.decoration]"
-		:src="getDecorationUrl(decoration)"
 		:style="{
 			rotate: getDecorationAngle(decoration),
 			scale: getDecorationScale(decoration),
@@ -33,8 +32,15 @@ SPDX-License-Identifier: AGPL-3.0-only
 			transform: getDecorationTransform(decoration),
 			opacity: getDecorationOpacity(decoration),
 		}"
-		alt=""
 	>
+		<img
+			:class="$style.decorationImage"
+			:src="getDecorationUrl(decoration)"
+			alt=""
+			draggable="false"
+			style="-webkit-user-drag: none;"
+		>
+	</div>
 </component>
 </template>
 
@@ -88,7 +94,9 @@ function getDecorationScale(decoration: Omit<Misskey.entities.UserDetailed['avat
 function getDecorationOffset(decoration: Omit<Misskey.entities.UserDetailed['avatarDecorations'][number], 'id'>) {
 	const offsetX = decoration.offsetX ?? 0;
 	const offsetY = decoration.offsetY ?? 0;
-	return offsetX === 0 && offsetY === 0 ? undefined : `${offsetX * 100}% ${offsetY * 100}%`;
+	// translate の基準はアイコンボックスに統一。従来と同じ割合(デコレーション既定描画サイズ=アイコン一辺の2倍基準)になるよう 200% する。
+	// 非正方形画像では縦の基準が画像高さからアイコン高さへ変わるため、旧保存値の縦オフセット位置は変化する(中心揃えの仕様統一として意図的)。
+	return offsetX === 0 && offsetY === 0 ? undefined : `${offsetX * 200}% ${offsetY * 200}%`;
 }
 
 function getDecorationTransform(decoration: Omit<Misskey.entities.UserDetailed['avatarDecorations'][number], 'id'>) {
@@ -253,12 +261,20 @@ function getDecorationOpacity(decoration: Omit<Misskey.entities.UserDetailed['av
 	}
 }
 
+// 変換(rotate/scale/translate)の基準と回転中心をアイコンボックス(中心)にするためのアンカー。
+// 画像は従来通りアイコン一辺の2倍で中央配置する。
 .decoration {
 	position: absolute;
 	z-index: 1;
-	top: -50%;
-	left: -50%;
-	width: 200%;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
 	pointer-events: none;
+}
+
+.decorationImage {
+	width: 200%;
+	flex-shrink: 0;
 }
 </style>
