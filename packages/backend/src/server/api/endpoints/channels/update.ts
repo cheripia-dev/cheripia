@@ -11,6 +11,7 @@ import type { DriveFilesRepository, ChannelsRepository, UsersRepository, NotesRe
 import { ChannelEntityService } from '@/core/entities/ChannelEntityService.js';
 import { DI } from '@/di-symbols.js';
 import { RoleService } from '@/core/RoleService.js';
+import { MAX_CHANNEL_PINNED_NOTES } from '@/const.js';
 import { NotePiningService } from '@/core/NotePiningService.js';
 import { extractCustomEmojisFromMfm } from '@/misc/extract-custom-emojis-from-mfm.js';
 import { extractHashtags } from '@/misc/extract-hashtags.js';
@@ -94,6 +95,8 @@ export const paramDef = {
 		isArchived: { type: 'boolean', nullable: true },
 		pinnedNoteIds: {
 			type: 'array',
+			maxItems: MAX_CHANNEL_PINNED_NOTES,
+			uniqueItems: true,
 			items: {
 				type: 'string', format: 'misskey:id',
 			},

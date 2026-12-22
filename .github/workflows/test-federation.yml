@@ -9,6 +9,7 @@ on:
       - packages/backend/**
       - packages/misskey-js/**
       - .github/workflows/test-federation.yml
+      - .github/workflows/prepare-node-versions.yml
   pull_request:
     branches-ignore:
       - master
@@ -16,26 +17,35 @@ on:
       - packages/backend/**
       - packages/misskey-js/**
       - .github/workflows/test-federation.yml
+      - .github/workflows/prepare-node-versions.yml
   workflow_dispatch:
 
 jobs:
+  prepare:
+    uses: ./.github/workflows/prepare-node-versions.yml
+
   test:
-    name: Federation test (${{ matrix.target }})
+    needs: prepare
+    name: Federation test (${{ matrix.target }} / node${{ fromJSON(needs.prepare.outputs['node-majors'])[matrix.node-label] }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
           - node-version-file: .node-version
+            node-label: node-main
             target: upstream
             script: test:fed:upstream
           - node-version-file: .node-version
+            node-label: node-main
             target: cheripia
             script: test:fed:cheripia
           - node-version-file: .github/min.node-version
+            node-label: node-min
             target: upstream
             script: test:fed:upstream
           - node-version-file: .github/min.node-version
+            node-label: node-min
             target: cheripia
             script: test:fed:cheripia
     steps:
