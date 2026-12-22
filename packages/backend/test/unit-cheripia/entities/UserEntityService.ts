@@ -438,6 +438,41 @@ describe('UserEntityService', () => {
 				expect(`${actual.origin}${actual.pathname}`).toBe(`${config.mediaProxy}/avatar.webp`);
 				expect(actual.searchParams.get('url')).toBe(rawUrl);
 			});
+
+			test('packは定義行の無いデコレーションidを除外し、残りは装備順を維持する', async () => {
+				const avatarDecorationService = app.get<AvatarDecorationService>(AvatarDecorationService);
+				const avatarDecorationsRepository = app.get<AvatarDecorationsRepository>(DI.avatarDecorationsRepository);
+				const inserted = [];
+				for (const name of ['a', 'b']) {
+					inserted.push(await avatarDecorationsRepository.insertOne({
+						id: genAidx(Date.now()),
+						url: `https://remote.example.com/files/decoration-${name}.png`,
+						rawUrl: `https://remote.example.com/files/decoration-${name}.png`,
+						name: `remote-decoration-${name}`,
+						description: '',
+						host: 'remote.example.com',
+						remoteId: `remote-id-${name}`,
+					}));
+				}
+				avatarDecorationService.cacheRemote.delete();
+
+				try {
+					const user = await createUser({
+						host: 'remote.example.com',
+						avatarDecorations: [
+							{ id: inserted[1].id },
+							{ id: genAidx(Date.now()) }, // 定義行が無くなった装備idは除外される
+							{ id: inserted[0].id },
+						],
+					} as Partial<MiUser>);
+
+					const packed = await service.pack(user);
+					expect(packed.avatarDecorations.map(d => d.id)).toEqual([inserted[1].id, inserted[0].id]);
+				} finally {
+					for (const row of inserted) await avatarDecorationsRepository.delete({ id: row.id });
+					avatarDecorationService.cacheRemote.delete();
+				}
+			});
 		});
 
 		describe('相互リンクの画像URLのメディアプロキシ付与', () => {

@@ -114,10 +114,18 @@ const CLEANUP_REFERENCED_CHUNK_USERS_DEFAULT = 20000;
 // hostとrawUrlはUNIQUEインデックスのキーなので必須
 type RemoteDecorationPayload = Omit<Partial<MiAvatarDecoration>, 'id' | 'host' | 'rawUrl'> & { host: string, rawUrl: string };
 
+/**
+ * メモリキャッシュが保持するアバターデコレーション定義行の集合で、idをキーとするハッシュテーブル。
+ * ユーザーが装備している数件だけを引く呼び出し側(pack / renderDecorations)は、
+ * 配列をスキャンせずここでO(1)に引く。行をその場で追加・削除してはいけない
+ * (テーブル全体は寿命の経過かcreate/update/deleteイベントでまとめて破棄される)。
+ */
+export type AvatarDecorationIndex = Map<MiAvatarDecoration['id'], MiAvatarDecoration>;
+
 @Injectable()
 export class AvatarDecorationService implements OnApplicationShutdown {
-	public cache: MemorySingleCache<MiAvatarDecoration[]>;
-	public cacheRemote: MemorySingleCache<MiAvatarDecoration[]>;
+	public cache: MemorySingleCache<AvatarDecorationIndex>;
+	public cacheRemote: MemorySingleCache<AvatarDecorationIndex>;
 	// cleanUnusedRemoteDecorationsの参照id展開チャンクサイズ(ユーザー数)。テストで小さくできる
 	public cleanupReferencedChunkUsers = CLEANUP_REFERENCED_CHUNK_USERS_DEFAULT;
 
@@ -148,8 +156,8 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 		private globalEventService: GlobalEventService,
 		private httpRequestService: HttpRequestService,
 	) {
-		this.cache = new MemorySingleCache<MiAvatarDecoration[]>(1000 * 60 * 30); // 30min
-		this.cacheRemote = new MemorySingleCache<MiAvatarDecoration[]>(1000 * 60 * 30); // 30min
+		this.cache = new MemorySingleCache<AvatarDecorationIndex>(1000 * 60 * 30); // 30min
+		this.cacheRemote = new MemorySingleCache<AvatarDecorationIndex>(1000 * 60 * 30); // 30min
 
 		this.redisForSub.on('message', this.onMessage);
 	}
@@ -804,6 +812,62 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 		}
 	}
 
+	/**
+	 * デコレーション定義行をidをキーとするハッシュテーブルへ展開する。
+	 * 展開はキャッシュを埋めるとき(既定30分に1回)だけ走る。単純な配列のままにすると、
+	 * pack / renderDecorations を呼ぶたびに装備数 × 全定義行数をスキャンすることになる。
+	 * 特にリモート定義行のcacheRemoteはホスト数に応じて際限なく増えるため、
+	 * 大規模インスタンスではユーザー表示の主要コストが配列スキャンになる。
+	 */
+	@bindThis
+	private toIndex(rows: MiAvatarDecoration[]): AvatarDecorationIndex {
+		return new Map(rows.map(row => [row.id, row]));
+	}
+
+	@bindThis
+	private fetchLocalIndex(): Promise<AvatarDecorationIndex> {
+		return this.cache.fetch(async () => this.toIndex(
+			await this.avatarDecorationsRepository.find({ where: { host: IsNull() } }),
+		));
+	}
+
+	@bindThis
+	private fetchRemoteIndex(): Promise<AvatarDecorationIndex> {
+		return this.cacheRemote.fetch(async () => this.toIndex(
+			await this.avatarDecorationsRepository.find({ where: { host: Not(IsNull()) } }),
+		));
+	}
+
+	/**
+	 * 指定scopeで、渡したidを持つ定義行のみを含むハッシュテーブルを返す。
+	 * 検索コストは定義行数に関わらずO(ids)なので、一部だけを引く呼び出し側は
+	 * getAll()で配列を実体化せずこちらを使うこと。
+	 * 未知のid(削除済みの行、別のscopeの行)は除外され、重複idは1エントリに集約する。
+	 */
+	@bindThis
+	public async getDecorationsByIds(
+		scope: 'local' | 'remoteOnly',
+		ids: readonly MiAvatarDecoration['id'][],
+	): Promise<AvatarDecorationIndex> {
+		if (ids.length === 0) return new Map();
+
+		const index = scope === 'local' ? await this.fetchLocalIndex() : await this.fetchRemoteIndex();
+		const found: AvatarDecorationIndex = new Map();
+		for (const id of ids) {
+			if (found.has(id)) continue;
+			const row = index.get(id);
+			if (row != null) found.set(id, row);
+		}
+		return found;
+	}
+
+	/**
+	 * scopeの全デコレーション定義行を配列として返す。
+	 * 集合全体を列挙する呼び出し側(管理画面やget-avatar-decorations)向けで、
+	 * 呼び出しのたびにキャッシュ済みのハッシュテーブルから新しい配列を実体化する。
+	 * 一部だけを引く呼び出し側はgetDecorationsByIds()を使うこと。
+	 * remoteOnlyの行数は無制限で、実体化のコストが高いため。
+	 */
 	@bindThis
 	public async getAll(scope: 'local' | 'withRemote' | 'remoteOnly', flushCache = false): Promise<MiAvatarDecoration[]> {
 		if (flushCache) {
@@ -817,22 +881,16 @@ export class AvatarDecorationService implements OnApplicationShutdown {
 
 		switch (scope) {
 			case 'local':
-				return this.cache.fetch(() => this.avatarDecorationsRepository.find({
-					where: {
-						host: IsNull(),
-					},
-				}));
+				return Array.from((await this.fetchLocalIndex()).values());
 
 			case 'withRemote':
 				return [
-					...await this.cache.fetch(() => this.avatarDecorationsRepository.find({ where: { host: IsNull() } })),
-					...await this.cacheRemote.fetch(() => this.avatarDecorationsRepository.find({ where: { host: Not(IsNull()) } })),
+					...Array.from((await this.fetchLocalIndex()).values()),
+					...Array.from((await this.fetchRemoteIndex()).values()),
 				];
 
 			case 'remoteOnly':
-				return this.cacheRemote.fetch(() => this.avatarDecorationsRepository.find({
-					where: { host: Not(IsNull()) },
-				}));
+				return Array.from((await this.fetchRemoteIndex()).values());
 		}
 	}
 

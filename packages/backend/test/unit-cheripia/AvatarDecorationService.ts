@@ -19,6 +19,7 @@ import { AvatarDecorationService } from '@/core/AvatarDecorationService.js';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
 import { ApRendererService } from '@/core/activitypub/ApRendererService.js';
 import type { AvatarDecorationsRepository, InstancesRepository, UsersRepository } from '@/models/_.js';
+import type { MiAvatarDecoration } from '@/models/AvatarDecoration.js';
 import type { MiUser } from '@/models/User.js';
 import { genAidx } from '@/misc/id/aidx.js';
 import { secureRndstr } from '@/misc/secure-rndstr.js';
@@ -1154,6 +1155,147 @@ describe('AvatarDecorationService', () => {
 				await holder.query('SELECT pg_advisory_unlock(740000001, 740000002)').catch(() => {});
 				await holder.release();
 				await redisClient.del(cleanupKey);
+			}
+		});
+	});
+
+	describe('メモリキャッシュ(idハッシュ索引)', () => {
+		async function insertRow(host: string | null): Promise<MiAvatarDecoration> {
+			const un = secureRndstr(8).toLowerCase();
+			const url = `https://${host ?? 'local.example'}/files/${un}.png`;
+			return await avatarDecorationsRepository.insertOne({
+				id: genAidx(Date.now()),
+				url,
+				rawUrl: host == null ? null : url,
+				name: 'cache deco',
+				description: '',
+				host,
+				remoteId: null,
+			});
+		}
+
+		// キャッシュはこのファイルのテスト間で共有されるため、行を変えたら再構築する
+		function flushCaches(): void {
+			avatarDecorationService.cache.delete();
+			avatarDecorationService.cacheRemote.delete();
+		}
+
+		test('getAllは各scopeの定義行を過不足なく返し、getDecorationsByIdsは同じ行をidで引く(ハッシュ索引で行が失われない)', async () => {
+			const host = uniqueHost();
+			const localA = await insertRow(null);
+			const localB = await insertRow(null);
+			const remoteRow = await insertRow(host);
+			flushCaches();
+			try {
+				const localIds = (await avatarDecorationService.getAll('local')).map(d => d.id);
+				const remoteIds = (await avatarDecorationService.getAll('remoteOnly')).map(d => d.id);
+				const withRemoteIds = (await avatarDecorationService.getAll('withRemote')).map(d => d.id);
+
+				expect(localIds).toContain(localA.id);
+				expect(localIds).toContain(localB.id);
+				expect(localIds).not.toContain(remoteRow.id);
+				expect(remoteIds).toContain(remoteRow.id);
+				expect(remoteIds).not.toContain(localA.id);
+				expect(withRemoteIds).toContain(localA.id);
+				expect(withRemoteIds).toContain(localB.id);
+				expect(withRemoteIds).toContain(remoteRow.id);
+
+				// 2回目はキャッシュヒット。索引化で全件が落ちないこと(順序はDB依存なので比較しない)
+				const cachedLocalIds = (await avatarDecorationService.getAll('local')).map(d => d.id);
+				expect(cachedLocalIds).toHaveLength(localIds.length);
+				expect(cachedLocalIds).toContain(localA.id);
+				expect(cachedLocalIds).toContain(localB.id);
+
+				const found = await avatarDecorationService.getDecorationsByIds('local', [localA.id, localB.id]);
+				expect([...found.keys()].sort()).toEqual([localA.id, localB.id].sort());
+				expect(found.get(localA.id)!.name).toBe('cache deco');
+				expect(found.get(localA.id)!.id).toBe(localA.id);
+			} finally {
+				for (const id of [localA.id, localB.id, remoteRow.id]) await avatarDecorationsRepository.delete({ id });
+				flushCaches();
+			}
+		});
+
+		test('getDecorationsByIdsは未知idを除外し、重複idは1エントリに集約し、別のscopeの行は引かない', async () => {
+			const host = uniqueHost();
+			const localRow = await insertRow(null);
+			const remoteRow = await insertRow(host);
+			flushCaches();
+			try {
+				const neverInserted = genAidx(Date.now());
+
+				const foundLocal = await avatarDecorationService.getDecorationsByIds('local', [localRow.id, localRow.id, remoteRow.id, neverInserted]);
+				expect([...foundLocal.keys()]).toEqual([localRow.id]);
+
+				const foundRemote = await avatarDecorationService.getDecorationsByIds('remoteOnly', [remoteRow.id, localRow.id, neverInserted]);
+				expect([...foundRemote.keys()]).toEqual([remoteRow.id]);
+
+				expect(await avatarDecorationService.getDecorationsByIds('local', [])).toEqual(new Map());
+			} finally {
+				for (const id of [localRow.id, remoteRow.id]) await avatarDecorationsRepository.delete({ id });
+				flushCaches();
+			}
+		});
+
+		test('キャッシュ破棄後は索引が再構築され、追加行は検索でき、削除行は検索できなくなる', async () => {
+			const host = uniqueHost();
+			const row = await insertRow(host);
+			flushCaches();
+			const addedIds: string[] = [];
+			try {
+				// まず索引をこの行で埋める
+				expect([...(await avatarDecorationService.getDecorationsByIds('remoteOnly', [row.id])).keys()]).toEqual([row.id]);
+
+				// 索引生成後に追加された行は、キャッシュを破棄するまで引けない
+				const added = await insertRow(host);
+				addedIds.push(added.id);
+				expect(await avatarDecorationService.getDecorationsByIds('remoteOnly', [added.id])).toEqual(new Map());
+
+				avatarDecorationService.cacheRemote.delete();
+				expect([...(await avatarDecorationService.getDecorationsByIds('remoteOnly', [added.id])).keys()]).toEqual([added.id]);
+
+				// 索引生成後に削除された行も、破棄するまで古い索引に残ったままに見える
+				await avatarDecorationsRepository.delete({ id: row.id });
+				expect([...(await avatarDecorationService.getDecorationsByIds('remoteOnly', [row.id])).keys()]).toEqual([row.id]);
+
+				avatarDecorationService.cacheRemote.delete();
+				expect(await avatarDecorationService.getDecorationsByIds('remoteOnly', [row.id])).toEqual(new Map());
+			} finally {
+				await avatarDecorationsRepository.delete({ id: row.id }).catch(() => {});
+				for (const id of addedIds) await avatarDecorationsRepository.delete({ id });
+				flushCaches();
+			}
+		});
+
+		test('renderDecorationsはscope内に定義行の無い装備idを配信から除外し、ユーザーの装備順を保持する', async () => {
+			const host = uniqueHost();
+			const localRow = await insertRow(null);
+			const remoteRow = await insertRow(host);
+			flushCaches();
+			try {
+				const neverInserted = genAidx(Date.now());
+				const un = secureRndstr(8).toLowerCase();
+				const inserted = await usersRepository.insert({
+					id: genAidx(Date.now()),
+					username: un,
+					usernameLower: un,
+					host: null,
+					avatarDecorations: [
+						{ id: remoteRow.id },
+						{ id: localRow.id, scale: 1.5 },
+						{ id: neverInserted },
+					],
+				});
+				const localUser = await usersRepository.findOneByOrFail(inserted.identifiers[0]);
+
+				// ローカルユーザーのscopeはlocalなので、remote行と定義行の無いidは配信されない
+				const rendered = await apRendererService.renderDecorations(localUser);
+				expect(rendered).toHaveLength(1);
+				expect(rendered[0].image?.url).toBe(localRow.url);
+				expect(rendered[0].scale).toBeCloseTo(3);
+			} finally {
+				for (const id of [localRow.id, remoteRow.id]) await avatarDecorationsRepository.delete({ id });
+				flushCaches();
 			}
 		});
 	});

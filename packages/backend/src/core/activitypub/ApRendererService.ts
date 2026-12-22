@@ -457,10 +457,9 @@ export class ApRendererService {
 	@bindThis
 	public async renderDecorations(user: MiUser): Promise<IApDecoration[]> {
 		if (user.avatarDecorations.length <= 0) return [];
-		const instanceDecorations = await this.avatarDecorationService.getAll((user.host === null) ? 'local' : 'remoteOnly', false);
-		const activeUserDecorations = instanceDecorations.filter(deco => user.avatarDecorations.some(d => d.id === deco.id));
+		const instanceDecorations = await this.avatarDecorationService.getDecorationsByIds((user.host === null) ? 'local' : 'remoteOnly', user.avatarDecorations.map(d => d.id));
 		return user.avatarDecorations.map(ud => {
-			const instance = activeUserDecorations.find(d => d.id === ud.id) ?? null;
+			const instance = instanceDecorations.get(ud.id) ?? null;
 			const url = instance?.rawUrl ?? instance?.url;
 			return {
 				instance,
