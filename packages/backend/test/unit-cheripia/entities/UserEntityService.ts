@@ -6,6 +6,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { describe, expect, beforeAll, afterAll, beforeEach, afterEach, test } from 'vitest';
 import type { MiUser } from '@/models/User.js';
+import type { Config } from '@/config.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { GlobalModule } from '@/GlobalModule.js';
 import { CoreModule } from '@/core/CoreModule.js';
@@ -57,7 +58,6 @@ import { ApClipService } from '@/core/activitypub/models/ApClipService.js';
 import { ChatService } from '@/core/ChatService.js';
 import { SystemAccountService } from '@/core/SystemAccountService.js';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
-import type { Config } from '@/config.js';
 
 process.env.NODE_ENV = 'test';
 
@@ -439,7 +439,7 @@ describe('UserEntityService', () => {
 				expect(actual.searchParams.get('url')).toBe(rawUrl);
 			});
 
-			test('packは定義行の無いデコレーションidを除外し、残りは装備順を維持する', async () => {
+			test('packはDBに無いデコレーションidを除外し、順序を維持する', async () => {
 				const avatarDecorationService = app.get<AvatarDecorationService>(AvatarDecorationService);
 				const avatarDecorationsRepository = app.get<AvatarDecorationsRepository>(DI.avatarDecorationsRepository);
 				const inserted = [];
