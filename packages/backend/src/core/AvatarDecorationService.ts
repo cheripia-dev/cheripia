@@ -68,7 +68,7 @@ function isSafeLegacyProxyUrl(url: string): boolean {
 // 4. リモートユーザーのデコレーションを適宜fetchできる関数とAPIを作る => remoteDecorationsFromAp として実装
 // 5. remoteUserUpdateの処理をAPIfetchの部分とアップデートの部分に分ける => APub版(remoteDecorationsFromAp)と旧API版(remoteUserUpdate)の分岐で対応
 // 6. するか迷う: MiAvatarDecorationのカラムにdescriptionの他にライセンス欄を追加する
-// 7. するか迷う: APubでデコレーションを配信する? => PersonのOrderedCollection(_yojoart_decorations)として実装(プル型)
+// 7. するか迷う: APubでデコレーションを配信する? => PersonのOrderedCollection(_cheripia_decorations)として実装(プル型)
 // 8. avatar-decorationのjson-schemaを作る => packするためには必要
 
 // リモート配信値の数値をi/updateのparamDefと同じ保存範囲(angle ±0.5回転、offsetX/Y ±0.25、scale 0.5-1.5、opacity 0.1-1)に収めるための補助関数。

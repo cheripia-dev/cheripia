@@ -833,7 +833,7 @@ export class ApRendererService {
 			isSquareAvatars: user.isSquareAvatars ?? undefined,
 			_yojoart_clips: `${id}/collections/clips`,
 			...(channel?.userId ? { attributedTo: this.userEntityService.genLocalUserUri(channel.userId) } : {} ),
-			_yojoart_decorations: `${id}/collections/decorations`,
+			_cheripia_decorations: `${id}/collections/decorations`,
 		};
 
 		if (user.movedToUri) {

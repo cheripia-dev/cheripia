@@ -268,7 +268,7 @@ export class ApPersonService implements OnModuleInit {
 	 * DBエラーで恒久的に失敗するため、512文字以下の絶対http(s) URLのみを受け付ける。
 	 */
 	@bindThis
-	private getDecorationsUri(value: IActor['_yojoart_decorations']): string | undefined {
+	private getDecorationsUri(value: IActor['_cheripia_decorations']): string | undefined {
 		const uri = tryGetApId(value);
 		if (uri == null || uri.length > 512 || uri.includes('\u0000')) return undefined;
 		try {
@@ -499,7 +499,7 @@ export class ApPersonService implements OnModuleInit {
 					isSquareAvatars: person.isSquareAvatars,
 					canChat: (person as any)._misskey_canChat ?? true,
 					clipsUri: person._yojoart_clips ? getApId(person._yojoart_clips) : person.playlists ? getApId(person.playlists) : undefined,
-					decorationsUri: this.getDecorationsUri(person._yojoart_decorations),
+					decorationsUri: this.getDecorationsUri(person._cheripia_decorations),
 				})) as MiRemoteUser;
 
 				let _description: string | null = null;
@@ -803,7 +803,7 @@ export class ApPersonService implements OnModuleInit {
 			...(channelId ? { channelId } : {}),
 			// TypeORMのupdateは値がundefinedの列を書き換えないため、フィールドが無い/不正な場合はnullを明示して
 			// 古いdecorationsUriを消し、旧API方式(remoteUserUpdate)のパスへ戻す
-			decorationsUri: this.getDecorationsUri(person._yojoart_decorations) ?? null,
+			decorationsUri: this.getDecorationsUri(person._cheripia_decorations) ?? null,
 		} as Partial<MiRemoteUser> & Pick<MiRemoteUser, 'isBot' | 'isCat' | 'isLocked' | 'movedToUri' | 'alsoKnownAs' | 'isExplorable'>;
 
 		const moving = ((): boolean => {

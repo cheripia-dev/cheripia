@@ -251,7 +251,7 @@ export interface IActor extends IObject {
 	}[];
 	_yojoart_clips?: string | null;
 	playlists?: string | null,
-	_yojoart_decorations?: string | IOrderedCollection;
+	_cheripia_decorations?: string | IOrderedCollection;
 }
 
 export const isCollection = (object: IObject): object is ICollection =>

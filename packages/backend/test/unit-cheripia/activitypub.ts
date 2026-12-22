@@ -16,6 +16,7 @@ import { MockResolver } from '../misc/mock-resolver.js';
 import type { IActor, IApDocument, ICollection, IObject, IPost } from '@/core/activitypub/type.js';
 import type { MiRemoteUser } from '@/models/User.js';
 import type { MiDriveFile } from '@/models/DriveFile.js';
+import type { Config } from '@/config.js';
 import { ApImageService } from '@/core/activitypub/models/ApImageService.js';
 import { ApNoteService } from '@/core/activitypub/models/ApNoteService.js';
 import { ApPersonService } from '@/core/activitypub/models/ApPersonService.js';
@@ -27,7 +28,6 @@ import { CoreModule } from '@/core/CoreModule.js';
 import { FederatedInstanceService } from '@/core/FederatedInstanceService.js';
 import { LoggerService } from '@/core/LoggerService.js';
 import { MiEmoji, MiMeta, MiNote, UserProfilesRepository, UsersRepository, DriveFilesRepository } from '@/models/_.js';
-import type { Config } from '@/config.js';
 import { DI } from '@/di-symbols.js';
 import { secureRndstr } from '@/misc/secure-rndstr.js';
 import { DownloadService } from '@/core/DownloadService.js';
@@ -291,11 +291,11 @@ describe('ActivityPub', () => {
 		});
 	});
 
-	describe('_yojoart_decorations field', () => {
+	describe('_cheripia_decorations field', () => {
 		test('保存可能なhttp(s)のコレクションURIをdecorationsUriへ保存する', async () => {
 			const actor = createRandomActor();
 			const collectionUri = `${host}/collections/${secureRndstr(8).toLowerCase()}/decorations`;
-			resolver.register(actor.id, { ...actor, _yojoart_decorations: collectionUri });
+			resolver.register(actor.id, { ...actor, _cheripia_decorations: collectionUri });
 			resolver.register(collectionUri, {
 				id: collectionUri,
 				type: 'OrderedCollection',
@@ -318,7 +318,7 @@ describe('ActivityPub', () => {
 
 			for (const decorationsUri of invalidUris) {
 				const actor = createRandomActor();
-				resolver.register(actor.id, { ...actor, _yojoart_decorations: decorationsUri });
+				resolver.register(actor.id, { ...actor, _cheripia_decorations: decorationsUri });
 
 				const user = await personService.createPerson(actor.id, resolver);
 
@@ -327,10 +327,10 @@ describe('ActivityPub', () => {
 			}
 		});
 
-		test('更新で_yojoart_decorationsが無くなった場合はdecorationsUriをNULLへ戻す', async () => {
+		test('更新で_cheripia_decorationsが無くなった場合はdecorationsUriをNULLへ戻す', async () => {
 			const actor = createRandomActor();
 			const collectionUri = `${host}/collections/${secureRndstr(8).toLowerCase()}/decorations`;
-			resolver.register(actor.id, { ...actor, _yojoart_decorations: collectionUri });
+			resolver.register(actor.id, { ...actor, _cheripia_decorations: collectionUri });
 			resolver.register(collectionUri, {
 				id: collectionUri,
 				type: 'OrderedCollection',
