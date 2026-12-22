@@ -10,32 +10,11 @@ export class AvatarDecorationHostRawUrlUniqueIndex1795147371786 {
      * @param {QueryRunner} queryRunner
      */
     async up(queryRunner) {
-        // (host, md5(rawUrl))インデックスをUNIQUEにするための前準備として、既存の重複行を集約する。
-        // UNIQUEインデックス自体の作成は次のmigration
-        // (1795698643579-AvatarDecorationHostRawUrlUniqueIndexCreate.js)が行う。
-        // 作成側はMISSKEY_MIGRATION_CREATE_INDEX_CONCURRENTLYでtransaction=falseになり得るため、
-        // データ整理(this migration)とインデックス作成を同じトランザクションにまとめられない。
-        // 一方、このmigrationと作成migrationの間に新しい重複行が増える窓があるため、
-        // 作成migrationは自前で整理を再実行する(このmigrationの整理は冪等なので、
-        // 作成側から同じ関数を呼び直しても安全)。
-        //
-        // リモート取り込み(AvatarDecorationService.createRemoteDecorationIfAbsent)は
-        // ON CONFLICT DO NOTHING付きのINSERTで定義行を挿入するため、
-        // 同一host・同一画像URLの並行アクター更新は定義行を単一の行に集約できる
-        // (check-then-insertだと後発のSELECTが先発のコミット前に走るため重複行が作られる)。
-        //
-        // 複数の行を持つすべての(host, md5(rawUrl))グループでid最小の行を保持し、
-        // 重複行を指すuser.avatarDecorationsのエントリを保持行のidへ書き換え、重複行を削除する。
-        // hostとrawUrlが双方NOT NULLの行だけをグループ化する。
-        // user.avatarDecorationsはjsonb配列のときだけ展開し、重複参照でない要素(オブジェクトでない要素含む)
-        // は元の順序のまま保持する。
-        //
-        // SET LOCAL statement_timeout = 0: 以降のuserテーブルスキャンは、大規模インスタンスでは
-        // アプリケーションのDataSourceやdb.extraが設定するstatement_timeoutを超える可能性がある。
-        // migrationsTransactionModeが'all'(既定)の場合は1回の実行の全migrationが単一トランザクションを
-        // 共有するため、SET LOCALの効果が後続のmigrationへ波及する。'each'
-        // (MISSKEY_MIGRATION_CREATE_INDEX_CONCURRENTLY=1)の場合と、作成migrationから明示トランザクション
-        // 経由で呼び出される場合はこのトランザクションだけに影響する
+        // 次のmigration(1795698643579-AvatarDecorationHostRawUrlUniqueIndexCreate.js)が
+        // UNIQUE (host, md5(rawUrl))インデックスを作れるよう、既存の重複行を集約するデータ準備。
+        // 整理とインデックス作成はトランザクションにまとめられないため分けている(詳細は作成側migration参照)
+        // SET LOCAL statement_timeout = 0: 後続のuserテーブルスキャンがアプリ側のstatement_timeoutを超える可能性がある。
+        // migrationsTransactionMode='all'(既定)ではSET LOCALの有効範囲は後続migrationへ波及する
         await queryRunner.query(`SET LOCAL statement_timeout = 0`);
 
         await this.deduplicateByHostAndRawUrl(queryRunner);
@@ -45,27 +24,21 @@ export class AvatarDecorationHostRawUrlUniqueIndex1795147371786 {
      * @param {QueryRunner} queryRunner
      */
     async down(queryRunner) {
-        // 削除した重複行と書き換えたuser.avatarDecorationsは、各ユーザーがどの行を参照していたかを
-        // 特定できないため復元できない。このmigrationが対象とするのはデータ整理だけで、
-        // 元データ(重複行とその参照)は意図的に破棄する。down()でスキーマを巻き戻す処理は無い
+        // 削除した重複行と書き換えたuser.avatarDecorationsは、各ユーザーがどの行を参照していたか
+        // 特定できないため復元できない。down()でスキーマを巻き戻す処理は無い
         // (インデックスの削除は作成migrationのdown()が担う)
     }
 
     /**
      * (host, md5(rawUrl))の重複行をid最小の行へ集約する。
-     * このmigrationのup()と、インデックス作成migration
-     * (1795698643579-AvatarDecorationHostRawUrlUniqueIndexCreate.js)の両方から呼ぶ。
-     * 呼び出し側はトランザクション内で実行すること
-     * (SET LOCAL statement_timeoutとCREATE TEMP TABLE ... ON COMMIT DROPがトランザクションを要する)。
+     * このmigrationのup()とインデックス作成migrationの両方から呼ばれる。
+     * トランザクション内で実行すること(SET LOCALとCREATE TEMP TABLE ... ON COMMIT DROPが要する)。
      * @param {QueryRunner} queryRunner
      */
     async deduplicateByHostAndRawUrl(queryRunner) {
-        // 重複ペア(重複行id -> 保持行id)を一度だけ構築する
-        // (削除と書き換えの間に他のINSERTが入ると集約対象がずれるため)。
-        // window関数ならテーブルを1回スキャンしながら(host, md5(rawUrl))ごとの最小idを求められる。
-        // 以前のGROUP BY + 自己結合は行数とほぼ同数のグループを実体化する必要があり、
-        // 1000万行では3〜4倍遅かった。
-        // ON COMMIT DROPでトランザクションのコミット時に消える
+        // 重複ペア(重複行id -> 保持行id)を最初に構築する(削除と書き換えの間のINSERTで集約対象がずれるため)。
+        // window関数で1スキャンごとに(host, md5(rawUrl))グループの最小idを求める。
+        // ON COMMIT DROPでコミット時に一時テーブルが消える
         await queryRunner.query(`
             CREATE TEMP TABLE "tmp_avatar_decoration_dupe_pairs" ON COMMIT DROP AS
             SELECT "id" AS "dupe_id", "keep_id"
@@ -78,10 +51,9 @@ export class AvatarDecorationHostRawUrlUniqueIndex1795147371786 {
             WHERE "id" <> "keep_id"
         `);
 
-        // CREATE TEMP TABLE ... ASを実行すると、一時テーブルに統計情報が保持されない(reltuples = -1)。
-        // この状態でUPDATEが計画されると、プランナはuser行ごとに一時テーブルを再スキャンする
-        // ネストループを選択することがあり、100万ユーザー規模のテーブルが実質的にハング状態になる。
-        // ANALYZEは処理負荷が低く、プランナに実際の行数を提供する
+        // CREATE TEMP TABLE ... AS後の一時テーブルは統計情報が無く(reltuples = -1)、
+        // プランナがuser行ごとに一時テーブルを再スキャンするプランを選ぶと大規模テーブルで実質ハングする。
+        // ANALYZEは低コストで実際の行数をプランナに渡す
         await queryRunner.query(`ANALYZE "tmp_avatar_decoration_dupe_pairs"`);
 
         // 重複が無い場合は、userテーブルの全スキャンとDELETEを省略する
@@ -90,10 +62,9 @@ export class AvatarDecorationHostRawUrlUniqueIndex1795147371786 {
             return;
         }
 
-        // jsonb_setはobject要素にのみ適用する。jsonbスカラー要素(文字列等)が混ざっていても書き換えが失敗しない。
-        // LATERAL式内のCASEが既に非配列値を空配列へ変換するため、
-        // jsonb_typeof(...) = 'array'のフィルタは不要。そのフィルタはプランナに実際のカーディナリティを
-        // 隠蔽し(デフォルトの選択率0.5%)、不適切なネストループプランを誘発する
+        // jsonb_setはobject要素にのみ適用する(スカラー要素が混ざっても書き換えが失敗しない)。
+        // LATERAL式内のCASEが非配列値を空配列へ変換済みなため、jsonb_typeofフィルタは不要
+        // (フィルタはカーディナリティをプランナに隠し、不適切なネストループプランを誘発する)
         await queryRunner.query(`
             UPDATE "user" "u"
             SET "avatarDecorations" = "sub"."new_value"
