@@ -577,6 +577,36 @@ export function deepStrictEqualWithExcludedFields<T>(actual: T, expected: T, exc
 /** 「発火しない」ことの確認に使う待ち時間 */
 const NOT_FIRED_TIMEOUT = 500;
 
+/**
+ * ストリームが接続され、サーバーがチャンネル登録メッセージを処理するまで待つ。
+ * `useChannel()` / `send()` は WebSocket の open 前にメッセージを積むため、
+ * 接続完了と登録の settle を待たずに `trigger()` すると通知イベントを取りこぼす。
+ */
+async function waitForStreamReady(stream: Misskey.Stream, timeout = FEDERATION_TIMEOUT): Promise<void> {
+	if (stream.state !== 'connected') {
+		await new Promise<void>((resolve, reject) => {
+			const timer = setTimeout(() => {
+				reject(new Error(`stream connection timeout (state=${stream.state})`));
+			}, timeout);
+			const onConnected = (): void => {
+				clearTimeout(timer);
+				stream.off('_connected_', onConnected);
+				resolve();
+			};
+
+			// 防御的に先に once を登録してから state を再確認する
+			stream.once('_connected_', onConnected);
+			if (stream.state === 'connected') {
+				onConnected();
+			}
+		});
+	}
+
+	// サーバーが connect メッセージを処理し、チャンネル登録が有効になるまでの settle
+	// (`main` のような同期的な init() のチャンネルを前提としたヒューリスティック)
+	await sleep(100);
+}
+
 export async function isFired<C extends keyof Misskey.Channels, T extends keyof Misskey.Channels[C]['events']>(
 	host: Host,
 	user: { i: string },
@@ -593,6 +623,7 @@ export async function isFired<C extends keyof Misskey.Channels, T extends keyof 
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
 		const connection = stream.useChannel(channel, params);
+		await waitForStreamReady(stream);
 
 		const receivePromise = new Promise<boolean>((resolve) => {
 			connection.on(type as never, ((msg: any) => {
@@ -627,7 +658,10 @@ export async function isNoteUpdatedEventFired(
 	// 先にイベントを受け取った場合でもタイマーが残り続けないよう、必ず解除する
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	try {
+		await waitForStreamReady(stream);
 		stream.send('s', { id: noteId });
+		// サーバーが購読メッセージを処理するまでの settle
+		await sleep(100);
 
 		const receivePromise = new Promise<boolean>((resolve) => {
 			stream.on('noteUpdated', msg => {

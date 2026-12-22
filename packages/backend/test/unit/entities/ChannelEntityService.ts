@@ -1,233 +1,81 @@
 /*
- * SPDX-FileCopyrightText: syuilo and misskey-project, cheripia team
+ * SPDX-FileCopyrightText: syuilo and misskey-project
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-process.env.NODE_ENV = 'test';
-
-import * as assert from 'assert';
-import { describe, expect, test, vi } from 'vitest';
-import type { Config } from '@/config.js';
-import type { MiChannel, MiDriveFile, MiMeta, MiUser } from '@/models/_.js';
+import { beforeEach, describe, expect, test } from 'vitest';
+import { mock } from 'vitest-mock-extended';
+import { In } from 'typeorm';
 import { ChannelEntityService } from '@/core/entities/ChannelEntityService.js';
-import { DriveFileEntityService } from '@/core/entities/DriveFileEntityService.js';
-import { IdService } from '@/core/IdService.js';
-import { genAidx } from '@/misc/id/aidx.js';
+import type { ChannelFavoritesRepository, ChannelMutingRepository, FollowingsRepository, ChannelsRepository, DriveFilesRepository, MiChannel, MiNote, NotesRepository, UserProfilesRepository, UsersRepository } from '@/models/_.js';
+import type { DriveFileEntityService } from '@/core/entities/DriveFileEntityService.js';
+import type { NoteEntityService } from '@/core/entities/NoteEntityService.js';
+import type { IdService } from '@/core/IdService.js';
+import type { DriveService } from '@/core/DriveService.js';
 
-function createService(
-	configOverrides: Partial<Config> = {},
-	metaOverrides: Partial<MiMeta> = {},
-	driveService: any = {},
-): ChannelEntityService {
-	const config = {
-		id: 'aidx',
-		url: 'https://example.com',
-		mediaProxy: 'https://proxy.example.com',
-		externalMediaProxyEnabled: false,
-		...configOverrides,
-	} as Config;
-	const driveFileEntityService = new DriveFileEntityService(
-		config,
-		{
-			proxyRemoteFiles: true,
-			...metaOverrides,
-		} as MiMeta,
-		{} as any,
-		{} as any,
-		{} as any,
-		{} as any,
-		{} as any,
-		{} as any,
-	);
-	return new ChannelEntityService(
-		{} as any,
-		{} as any,
-		{} as any,
-		{} as any,
-		{} as any,
-		{} as any,
-		{} as any,
-		{} as any,
-		{} as any,
-		driveFileEntityService,
-		new IdService(config),
-		driveService,
-	);
-}
+describe('ChannelEntityService pinned notes', () => {
+	const pinIds = Array.from({ length: 50 }, (_, i) => `note${i}`);
+	const channel = mock<MiChannel>({ id: 'channel1', bannerId: null, lastNotedAt: null, pinnedNoteIds: [...pinIds, 'extra'] });
+	const firstNote = mock<MiNote>({ id: pinIds[0] });
+	const lastNote = mock<MiNote>({ id: pinIds[49] });
 
-function channel(overrides: Partial<MiChannel> = {}): MiChannel {
-	return {
-		id: genAidx(Date.now()),
-		lastNotedAt: null,
-		userId: null,
-		name: 'channel',
-		description: null,
-		bannerId: 'banner',
-		pinnedNoteIds: [],
-		color: '#000000',
-		isArchived: false,
-		usersCount: 0,
-		notesCount: 0,
-		isSensitive: false,
-		host: null,
-		actorId: null,
-		...overrides,
-	} as MiChannel;
-}
+	let notes: ReturnType<typeof mock<NotesRepository>>;
+	let noteEntities: ReturnType<typeof mock<NoteEntityService>>;
+	let service: ChannelEntityService;
 
-function bannerFile(overrides: Partial<MiDriveFile> = {}): MiDriveFile {
-	return {
-		id: 'banner',
-		url: 'https://example.com/files/raw',
-		webpublicUrl: null,
-		uri: null,
-		userHost: null,
-		isLink: false,
-		storedInternal: true,
-		webpublicAccessKey: null,
-		...overrides,
-	} as MiDriveFile;
-}
+	beforeEach(() => {
+		notes = mock<NotesRepository>();
+		notes.findBy.mockResolvedValue([lastNote, firstNote]);
+		notes.find.mockResolvedValue([lastNote, firstNote]);
 
-async function packBannerUrl(service: ChannelEntityService, src: MiChannel, file: MiDriveFile): Promise<string | null> {
-	const packed = await service.pack(src, null, false, { bannerFiles: new Map([[file.id, file]]) });
-	return packed.bannerUrl;
-}
+		noteEntities = mock<NoteEntityService>();
+		type PackedNote = Awaited<ReturnType<NoteEntityService['packMany']>>[number];
+		noteEntities.packMany.mockImplementation(async entries => entries.map(note => mock<PackedNote>({ id: note.id })));
 
-async function packIconUrl(service: ChannelEntityService, actor: MiUser): Promise<string | null> {
-	const packed = await service.pack(channel({ bannerId: null, actorId: actor.id }), null, false, { actors: new Map([[actor.id, actor]]) });
-	return packed.iconUrl;
-}
+		const channels = mock<ChannelsRepository>();
+		channels.find.mockResolvedValue([]);
+		const driveFiles = mock<DriveFilesRepository>();
+		driveFiles.findBy.mockResolvedValue([]);
+		const users = mock<UsersRepository>();
+		users.findBy.mockResolvedValue([]);
+		const ids = mock<IdService>();
+		ids.parse.mockReturnValue({ date: new Date(0) });
 
-function actorUser(overrides: Partial<MiUser> = {}): MiUser {
-	return {
-		id: 'actor',
-		avatarId: 'avatar',
-		avatarUrl: 'https://example.com/files/avatar',
-		...overrides,
-	} as MiUser;
-}
-
-function assertProxied(actual: string | null, rawUrl: string): void {
-	assert.ok(actual, 'URLが返される');
-	const result = new URL(actual);
-	assert.strictEqual(`${result.origin}${result.pathname}`, 'https://proxy.example.com/image.webp');
-	assert.strictEqual(result.searchParams.get('url'), rawUrl);
-}
-
-describe('ChannelEntityService', () => {
-	describe('bannerUrlのメディアプロキシ付与', () => {
-		const remoteUrl = 'https://remote.example/media/banner.png';
-		const remoteFile = bannerFile({ url: remoteUrl, uri: remoteUrl, userHost: 'remote.example', isLink: true, storedInternal: false });
-		const remoteChannel = channel({ host: 'remote.example' });
-
-		test('ローカルのチャンネルのバナーはproxyRemoteFiles=trueならプロキシする', async () => {
-			const service = createService({}, { proxyRemoteFiles: true });
-			assertProxied(await packBannerUrl(service, channel(), bannerFile()), 'https://example.com/files/raw');
-		});
-
-		test('ローカルのチャンネルのバナーはproxyRemoteFiles=falseなら元のURLを返す', async () => {
-			const service = createService({}, { proxyRemoteFiles: false });
-			assert.strictEqual(await packBannerUrl(service, channel(), bannerFile()), 'https://example.com/files/raw');
-		});
-
-		test('ローカルのチャンネルのバナーは外部メディアプロキシが有効ならproxyRemoteFiles=falseでもプロキシする', async () => {
-			const service = createService({ externalMediaProxyEnabled: true }, { proxyRemoteFiles: false });
-			assertProxied(await packBannerUrl(service, channel(), bannerFile()), 'https://example.com/files/raw');
-		});
-
-		test('ローカルのチャンネルのバナーはwebpublicUrlがあればそれをプロキシする', async () => {
-			const service = createService();
-			const file = bannerFile({ webpublicUrl: 'https://example.com/files/public' });
-			assertProxied(await packBannerUrl(service, channel(), file), 'https://example.com/files/public');
-		});
-
-		test('リモートのチャンネルのバナーはproxyRemoteFiles=trueならプロキシする', async () => {
-			const service = createService({}, { proxyRemoteFiles: true });
-			assertProxied(await packBannerUrl(service, remoteChannel, remoteFile), remoteUrl);
-		});
-
-		test('リモートのチャンネルのバナーはproxyRemoteFiles=falseなら元のURLを返す', async () => {
-			const service = createService({}, { proxyRemoteFiles: false });
-			assert.strictEqual(await packBannerUrl(service, remoteChannel, remoteFile), remoteUrl);
-		});
-
-		test('リモートのチャンネルのバナーは外部メディアプロキシが有効ならproxyRemoteFiles=falseでもプロキシする', async () => {
-			const service = createService({ externalMediaProxyEnabled: true }, { proxyRemoteFiles: false });
-			assertProxied(await packBannerUrl(service, remoteChannel, remoteFile), remoteUrl);
-		});
-
-		test('バナー未設定ならnullを返す', async () => {
-			const service = createService();
-			const packed = await service.pack(channel({ bannerId: null }), null);
-			assert.strictEqual(packed.bannerUrl, null);
-		});
+		service = new ChannelEntityService(
+			channels, mock<FollowingsRepository>(), mock<ChannelFavoritesRepository>(),
+			mock<ChannelMutingRepository>(), notes, driveFiles, mock<UserProfilesRepository>(),
+			users, noteEntities, mock<DriveFileEntityService>(), ids, mock<DriveService>(),
+		);
 	});
 
-	describe('iconUrlのメディアプロキシ付与', () => {
-		test('actorのavatarUrlをavatarモードでプロキシする', async () => {
-			const service = createService();
-			const actual = await packIconUrl(service, actorUser());
-			assert.ok(actual, 'URLが返される');
-			const result = new URL(actual);
-			assert.strictEqual(`${result.origin}${result.pathname}`, 'https://proxy.example.com/avatar.webp');
-			assert.strictEqual(result.searchParams.get('url'), 'https://example.com/files/avatar');
-			assert.strictEqual(result.searchParams.get('avatar'), '1');
-		});
+	test('queries and returns only the allowed prefix of stored pins', async () => {
+		const result = await service.pack(channel, null, true);
 
-		test('proxyRemoteFiles=falseかつ外部メディアプロキシが無効でもプロキシする', async () => {
-			const service = createService({}, { proxyRemoteFiles: false });
-			const actual = await packIconUrl(service, actorUser());
-			assert.ok(actual?.startsWith('https://proxy.example.com/avatar.webp?'));
-		});
-
-		test('avatarIdがnullならavatarUrlが残っていてもnullを返す', async () => {
-			const service = createService();
-			assert.strictEqual(await packIconUrl(service, actorUser({ avatarId: null })), null);
-		});
-
-		test('avatarUrlが無ければnullを返す', async () => {
-			const service = createService();
-			assert.strictEqual(await packIconUrl(service, actorUser({ avatarUrl: null })), null);
-		});
-
-		test('actorIdが無ければnullを返す', async () => {
-			const service = createService();
-			const packed = await service.pack(channel({ bannerId: null }), null);
-			assert.strictEqual(packed.iconUrl, null);
-		});
+		expect(notes.findBy).toHaveBeenCalledWith({ id: In(pinIds) });
+		expect(result.pinnedNoteIds).toEqual(pinIds);
+		expect(result.pinnedNotes?.map(note => note.id)).toEqual([firstNote.id, lastNote.id]);
 	});
 
-	describe('reuploadFileAsChannelAccount', () => {
-		test('他ユーザー所有のファイルは originalDriveFile を渡してチャンネルアカウント所有で再アップロードする', async () => {
-			const copied = bannerFile({ id: 'copied', userId: 'actorId', url: 'https://example.com/files/copied' });
-			const driveService = {
-				reuploadFile: vi.fn().mockResolvedValue(copied),
-			};
-			const service = createService({}, {}, driveService);
-			const original = bannerFile({ id: 'original', userId: 'otherUserId', url: 'https://example.com/files/original' });
+	test('bounds detailed batch loading and keeps the first occurrence of each pin', async () => {
+		const duplicatePins = mock<MiChannel>({ id: 'channel2', bannerId: null, lastNotedAt: null, pinnedNoteIds: [lastNote.id, firstNote.id, lastNote.id] });
+		const [result, duplicateResult] = await service.packMany([channel, duplicatePins], null, true);
 
-			const result = await service.reuploadFileAsChannelAccount(original, 'actorId');
+		expect(notes.find).toHaveBeenCalledWith({ where: { id: In(pinIds) } });
+		expect(result.pinnedNotes?.map(note => note.id)).toEqual([firstNote.id, lastNote.id]);
+		expect(duplicateResult.pinnedNoteIds).toEqual([lastNote.id, firstNote.id]);
+		expect(duplicateResult.pinnedNotes?.map(note => note.id)).toEqual([lastNote.id, firstNote.id]);
+	});
 
-			expect(result).toBe(copied);
-			expect(driveService.reuploadFile).toHaveBeenCalledWith({
-				originalUrl: original.url,
-				originalDriveFile: original,
-				user: { id: 'actorId', host: null },
-			});
-		});
+	test('skips fetching pins for summaries', async () => {
+		const result = await service.pack(channel);
+		const [batchResult] = await service.packMany([channel]);
 
-		test('既にチャンネルアカウント所有のファイルは再アップロードせずそのまま返す', async () => {
-			const driveService = {
-				reuploadFile: vi.fn(),
-			};
-			const service = createService({}, {}, driveService);
-			const owned = bannerFile({ id: 'owned', userId: 'actorId', url: 'https://example.com/files/owned' });
-
-			const result = await service.reuploadFileAsChannelAccount(owned, 'actorId');
-
-			expect(result).toBe(owned);
-			expect(driveService.reuploadFile).not.toHaveBeenCalled();
-		});
+		expect(notes.findBy).not.toHaveBeenCalled();
+		expect(notes.find).not.toHaveBeenCalled();
+		expect(noteEntities.packMany).not.toHaveBeenCalled();
+		expect(result.pinnedNoteIds).toEqual(pinIds);
+		expect(batchResult.pinnedNoteIds).toEqual(pinIds);
+		expect(result.pinnedNotes).toBeUndefined();
+		expect(batchResult.pinnedNotes).toBeUndefined();
 	});
 });

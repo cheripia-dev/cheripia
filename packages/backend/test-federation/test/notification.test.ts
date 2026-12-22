@@ -1,6 +1,6 @@
 import { describe, test, beforeAll, afterAll } from 'vitest';
 import * as Misskey from 'misskey-js';
-import { assertNotificationReceived, createAccount, type LoginUser, resolveRemoteNote, resolveRemoteUser, waitForFollowing, waitForFollowRelation, sleep } from './utils.js';
+import { assertNotificationReceived, createAccount, type LoginUser, resolveRemoteNote, resolveRemoteUser, waitForFollowing, waitForFollowRelation } from './utils.js';
 
 describe('Notification', () => {
 	let alice: LoginUser, bob: LoginUser;
@@ -112,37 +112,6 @@ describe('Notification', () => {
 				notification => notification.type === 'mention' && notification.userId === bobInA.id && notification.note.text === text,
 				true,
 			);
-		});
-	});
-
-	describe('Note Antenna Notification', () => {
-		let aliceAntenna: Misskey.entities.Antenna;
-
-		test('Get notification when antenna matches', async () => {
-			const text = 'My name is Alice';
-			aliceAntenna = await alice.client.request('antennas/create', {
-				name: 'Alice\'s Egosurfing Antenna',
-				src: 'all',
-				keywords: [['Alice']],
-				excludeKeywords: [],
-				users: [],
-				caseSensitive: false,
-				localOnly: false,
-				withReplies: true,
-				withFile: false,
-				notify: true,
-			});
-			await sleep();
-			await assertNotificationReceived(
-				'a.test', alice,
-				async () =>	await alice.client.request('notes/create', { text }),
-				notification => notification.type === 'note' && notification.note.userId === alice.id && notification.note.text === text,
-				true,
-			);
-		});
-
-		afterAll(async () => {
-			await alice.client.request('antennas/delete', { antennaId: aliceAntenna.id });
 		});
 	});
 });

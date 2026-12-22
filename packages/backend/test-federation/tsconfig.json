@@ -109,6 +109,7 @@
 	},
 	"include": [
 		"daemon.ts",
-		"./test/**/*.ts"
+		"./test/**/*.ts",
+		"./test-cheripia/**/*.ts"
 	]
 }

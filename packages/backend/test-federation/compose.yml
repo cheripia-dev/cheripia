@@ -56,12 +56,24 @@ services:
         target: /cherrypick/packages/backend/test-federation/test
         read_only: true
       - type: bind
+        source: ./test-cheripia
+        target: /cherrypick/packages/backend/test-federation/test-cheripia
+        read_only: true
+      - type: bind
         source: ../vitest.config.ts
         target: /cherrypick/packages/backend/vitest.config.ts
         read_only: true
       - type: bind
         source: ../vitest.config.fed.ts
         target: /cherrypick/packages/backend/vitest.config.fed.ts
+        read_only: true
+      - type: bind
+        source: ../vitest.config.fed-upstream.ts
+        target: /cherrypick/packages/backend/vitest.config.fed-upstream.ts
+        read_only: true
+      - type: bind
+        source: ../vitest.config.fed-cheripia.ts
+        target: /cherrypick/packages/backend/vitest.config.fed-cheripia.ts
         read_only: true
       - type: bind
         source: ../../misskey-js/built

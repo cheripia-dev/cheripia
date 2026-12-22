@@ -7,12 +7,13 @@ import RE2 from 're2';
 import * as mfm from 'mfm-js';
 import { Inject, Injectable } from '@nestjs/common';
 import ms from 'ms';
-import { extractCustomEmojisFromMfm } from '@/misc/extract-custom-emojis-from-mfm.js';
+import { extractCustomEmojisFromMfm, extractCustomEmojisFromProfileFields } from '@/misc/extract-custom-emojis-from-mfm.js';
 import { extractHashtags } from '@/misc/extract-hashtags.js';
 import * as Acct from '@/misc/acct.js';
 import type { UsersRepository, DriveFilesRepository, MiMeta, UserProfilesRepository, PagesRepository } from '@/models/_.js';
 import type { MiLocalUser, MiUser } from '@/models/User.js';
-import { birthdaySchema, descriptionSchema, followedMessageSchema, locationSchema, nameSchema } from '@/models/User.js';
+import { birthdaySchema, descriptionSchema, fieldNameSchema, fieldValueSchema, followedMessageSchema, locationSchema, nameSchema } from '@/models/User.js';
+import { MAX_USER_EMOJIS } from '@/const.js';
 import type { MiUserProfile } from '@/models/UserProfile.js';
 import { normalizeTag } from '@/misc/normalize-tag.js';
 import { langmap } from '@/misc/langmap.js';
@@ -194,8 +195,8 @@ export const paramDef = {
 			items: {
 				type: 'object',
 				properties: {
-					name: { type: 'string' },
-					value: { type: 'string' },
+					name: fieldNameSchema,
+					value: fieldValueSchema,
 				},
 				required: ['name', 'value'],
 			},
@@ -520,16 +521,21 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 
 			if (ps.avatarDecorations) {
 				policies ??= await this.roleService.getUserPolicies(user.id);
-				const decorations = await this.avatarDecorationService.getAll('local', false);
-				const myRoles = await this.roleService.getUserRoles(user.id);
-				const allRoles = await this.roleService.getRoles();
-				const decorationIds = decorations
-					.filter(d => d.roleIdsThatCanBeUsedThisDecoration.filter(roleId => allRoles.some(r => r.id === roleId)).length === 0 || myRoles.some(r => d.roleIdsThatCanBeUsedThisDecoration.includes(r.id)))
-					.map(d => d.id);
-
 				if (ps.avatarDecorations.length > policies.avatarDecorationLimit) throw new ApiError(meta.errors.restrictedByRole);
 
-				updates.avatarDecorations = ps.avatarDecorations.filter(d => decorationIds.includes(d.id)).map(d => ({
+				// 装備可能な定義行の全集合を実体化せず、装備を要求されたidだけを引く
+				const decorations = await this.avatarDecorationService.getDecorationsByIds('local', ps.avatarDecorations.map(d => d.id));
+				const myRoles = await this.roleService.getUserRoles(user.id);
+				const allRoles = await this.roleService.getRoles();
+
+				updates.avatarDecorations = ps.avatarDecorations.filter(d => {
+					const decoration = decorations.get(d.id);
+					// 定義行が無いid(リモート行、または既に削除された行)は黙って除外する
+					if (decoration == null) return false;
+					// 実在するロールを1つも参照していない定義は誰でも装備できる
+					return decoration.roleIdsThatCanBeUsedThisDecoration.filter(roleId => allRoles.some(r => r.id === roleId)).length === 0 ||
+						myRoles.some(r => decoration.roleIdsThatCanBeUsedThisDecoration.includes(r.id));
+				}).map(d => ({
 					id: d.id,
 					angle: d.angle ?? 0,
 					flipH: d.flipH ?? false,
@@ -622,21 +628,14 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				tags = extractHashtags(tokens).map(tag => normalizeTag(tag)).splice(0, 32);
 			}
 
-			for (const field of newFields) {
-				const nameTokens = mfm.parseSimple(field.name);
-				const valueTokens = mfm.parseSimple(field.value);
-				emojis = emojis.concat([
-					...extractCustomEmojisFromMfm(nameTokens),
-					...extractCustomEmojisFromMfm(valueTokens),
-				]);
-			}
+			emojis = emojis.concat(extractCustomEmojisFromProfileFields(newFields));
 
 			if (newFollowedMessage != null) {
 				const tokens = mfm.parse(newFollowedMessage);
 				emojis = emojis.concat(extractCustomEmojisFromMfm(tokens));
 			}
 
-			updates.emojis = emojis;
+			updates.emojis = [...new Set(emojis)].slice(0, MAX_USER_EMOJIS);
 			updates.tags = tags;
 
 			// ハッシュタグ更新

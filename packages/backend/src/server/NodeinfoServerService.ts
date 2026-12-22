@@ -142,6 +142,7 @@ export class NodeinfoServerService {
 						'quote',
 						'emoji_keyword',
 						'https://yojoart.kzkr.xyz/ns#_yojoart_clips',
+						'https://activitypub.kzkr.xyz/ns#_cheripia_decorations',
 					],
 				},
 			};

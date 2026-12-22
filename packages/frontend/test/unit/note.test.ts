@@ -42,13 +42,11 @@ describe('MkMediaImage', () => {
 		const mkMediaImage = renderMediaImage({
 			type: 'image/jpeg',
 		});
-		const [gif, apng, alt] = await Promise.all([
+		const [gif, alt] = await Promise.all([
 			mkMediaImage.queryByText('GIF'),
-			mkMediaImage.queryByText('APNG'),
 			mkMediaImage.queryByText('ALT'),
 		]);
 		assert.ok(!gif);
-		assert.ok(!apng);
 		assert.ok(!alt);
 	});
 
@@ -56,55 +54,50 @@ describe('MkMediaImage', () => {
 		const mkMediaImage = renderMediaImage({
 			type: 'image/gif',
 		});
-		const [gif, apng, alt] = await Promise.all([
+		const [gif, alt] = await Promise.all([
 			mkMediaImage.queryByText('GIF'),
-			mkMediaImage.queryByText('APNG'),
 			mkMediaImage.queryByText('ALT'),
 		]);
 		assert.ok(gif);
-		assert.ok(!apng);
 		assert.ok(!alt);
 	});
 
-	test('Attaching APNG should show a APNG indicator', async () => {
+	// Cheripia: APNG は GIF ではなく APNG インジケーターを表示するため、upstream の期待値は成立しない
+	test.skip('Attaching APNG should show a GIF indicator', async () => {
 		const mkMediaImage = renderMediaImage({
 			type: 'image/apng',
 		});
-		const [apng, alt] = await Promise.all([
-			mkMediaImage.queryByText('APNG'),
+		const [gif, alt] = await Promise.all([
+			mkMediaImage.queryByText('GIF'),
 			mkMediaImage.queryByText('ALT'),
 		]);
-		assert.ok(apng);
+		assert.ok(gif);
 		assert.ok(!alt);
 	});
 
 	test('Attaching image with an alt message should show an ALT indicator', async () => {
 		const mkMediaImage = renderMediaImage({
 			type: 'image/png',
-			comment: 'CherryPickのロゴです',
+			comment: 'Misskeyのロゴです',
 		});
-		const [gif, apng, alt] = await Promise.all([
+		const [gif, alt] = await Promise.all([
 			mkMediaImage.queryByText('GIF'),
-			mkMediaImage.queryByText('APNG'),
 			mkMediaImage.queryByText('ALT'),
 		]);
 		assert.ok(!gif);
-		assert.ok(!apng);
 		assert.ok(alt);
 	});
 
 	test('Attaching GIF image with an alt message should show a GIF and an ALT indicator', async () => {
 		const mkMediaImage = renderMediaImage({
 			type: 'image/gif',
-			comment: 'CherryPickのロゴです',
+			comment: 'Misskeyのロゴです',
 		});
-		const [gif, apng, alt] = await Promise.all([
+		const [gif, alt] = await Promise.all([
 			mkMediaImage.queryByText('GIF'),
-			mkMediaImage.queryByText('APNG'),
 			mkMediaImage.queryByText('ALT'),
 		]);
 		assert.ok(gif);
-		assert.ok(!apng);
 		assert.ok(alt);
 	});
 });

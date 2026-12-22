@@ -8,7 +8,7 @@ process.env.NODE_ENV = 'test';
 import * as assert from 'assert';
 import { beforeAll, beforeEach, describe, test } from 'vitest';
 import { inspect } from 'node:util';
-import { api, post, role, signup, successfulApiCall, uploadFile } from '../utils.js';
+import { api, failedApiCall, post, role, signup, successfulApiCall, uploadFile } from '../utils.js';
 import type * as misskey from 'misskey-js';
 import { DEFAULT_POLICIES } from '@/core/RoleService.js';
 
@@ -445,7 +445,7 @@ describe('ユーザー', () => {
 		{ parameters: () => ({ lang: 'en-US' as const }) },
 		{ parameters: () => ({ fields: [] }) },
 		{ parameters: () => ({ fields: [{ name: 'x', value: 'x' }] }) },
-		{ parameters: () => ({ fields: [{ name: 'x'.repeat(3000), value: 'x'.repeat(3000) }] }) }, // BUG? fieldには制限がない
+		{ parameters: () => ({ fields: [{ name: 'x'.repeat(256), value: 'x'.repeat(1500) }] }) },
 		{ parameters: () => ({ fields: Array(16).fill({ name: 'x', value: 'y' }) }) },
 		{ parameters: () => ({ isLocked: true }) },
 		{ parameters: () => ({ isLocked: false }) },
@@ -498,6 +498,17 @@ describe('ユーザー', () => {
 		const response = await successfulApiCall({ endpoint: 'i/update', parameters: parameters(), user: alice });
 		const expected = { ...meDetailed(alice, true), ...parameters() };
 		assert.deepStrictEqual(response, expected, inspect(parameters()));
+	});
+
+	test.each([
+		{ parameters: () => ({ fields: [{ name: 'x'.repeat(257), value: 'x' }] }) },
+		{ parameters: () => ({ fields: [{ name: 'x', value: 'x'.repeat(1501) }] }) },
+	] as const)('を書き換えることができない($#)', async ({ parameters }) => {
+		await failedApiCall({ endpoint: 'i/update', parameters: parameters(), user: alice }, {
+			status: 400,
+			code: 'INVALID_PARAM',
+			id: '3d81ceae-475f-4600-b2a8-2bc116157532',
+		});
 	});
 
 	test('を書き換えることができる(Avatar)', async () => {
@@ -711,21 +722,6 @@ describe('ユーザー', () => {
 			await successfulApiCall({ endpoint: 'users/show', parameters: { userId: bob.id }, user: alice }),
 			await successfulApiCall({ endpoint: 'users/show', parameters: { userId: alice.id }, user: alice }),
 			await successfulApiCall({ endpoint: 'users/show', parameters: { userId: carol.id }, user: alice }),
-		];
-		assert.deepStrictEqual(response, expected);
-	});
-	test('をID指定で取得することができ、UserLiteが返る', async () => {
-		const response = await successfulApiCall({ endpoint: 'users/show', parameters: { userId: bob.id, detail: false }, user: alice });
-		const expected = userLite(await show(bob.id, alice));
-		assert.deepStrictEqual(response, expected);
-	});
-	test('をID指定のリスト形式で取得することができ、UserLiteが返る', async () => {
-		const parameters = { userIds: [bob.id, alice.id, carol.id], detail: false };
-		const response = await successfulApiCall({ endpoint: 'users/show', parameters, user: alice });
-		const expected = [
-			userLite(await show(bob.id, alice)),
-			userLite(await show(alice.id, alice)),
-			userLite(await show(carol.id, alice)),
 		];
 		assert.deepStrictEqual(response, expected);
 	});

@@ -26,8 +26,16 @@ on:
       - .github/misskey/test.yml
 jobs:
   vitest:
-    name: Unit tests (frontend)
+    name: Unit tests (frontend / ${{ matrix.target }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: upstream
+            script: test-and-coverage:unit:upstream
+          - target: cheripia
+            script: test-and-coverage:unit:cheripia
 
     steps:
     - uses: actions/checkout@v7.0.1
@@ -48,16 +56,25 @@ jobs:
     - name: Build
       run: pnpm build
     - name: Test
-      run: pnpm --filter frontend test-and-coverage
+      run: pnpm --filter frontend ${{ matrix.script }}
     - name: Upload Coverage
       uses: codecov/codecov-action@v7
       with:
         token: ${{ secrets.CODECOV_TOKEN }}
         files: ./packages/frontend/coverage/coverage-final.json
+        flags: frontend-unit-${{ matrix.target }}
 
   e2e:
-    name: E2E tests (frontend)
+    name: E2E tests (frontend / ${{ matrix.project }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: chromium
+            script: test:e2e:upstream
+          - project: cheripia
+            script: test:e2e:cheripia
 
     services:
       postgres:
@@ -92,10 +109,10 @@ jobs:
       working-directory: packages/frontend
       run: pnpm exec playwright install --with-deps chromium
     - name: Test
-      run: pnpm start-server-and-test start:test http://localhost:61812 "pnpm --filter frontend test:e2e"
+      run: pnpm start-server-and-test start:test http://localhost:61812 "pnpm --filter frontend ${{ matrix.script }}"
       timeout-minutes: 15
     - uses: actions/upload-artifact@v7
       if: failure()
       with:
-        name: playwright-e2e-artifacts
+        name: playwright-e2e-artifacts-${{ matrix.project }}
         path: packages/frontend/test/e2e/artifacts

@@ -9,7 +9,7 @@ import * as assert from 'assert';
 import * as fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
-import { describe, beforeAll, beforeEach, afterEach, test, vi } from 'vitest';
+import { describe, beforeAll, beforeEach, test, vi } from 'vitest';
 import { Test } from '@nestjs/testing';
 
 import { MockResolver } from '../misc/mock-resolver.js';
@@ -26,14 +26,10 @@ import { GlobalModule } from '@/GlobalModule.js';
 import { CoreModule } from '@/core/CoreModule.js';
 import { FederatedInstanceService } from '@/core/FederatedInstanceService.js';
 import { LoggerService } from '@/core/LoggerService.js';
-import { MiEmoji, MiMeta, MiNote, UserProfilesRepository, UsersRepository, DriveFilesRepository } from '@/models/_.js';
-import type { Config } from '@/config.js';
+import { MiMeta, MiNote, UserProfilesRepository } from '@/models/_.js';
 import { DI } from '@/di-symbols.js';
 import { secureRndstr } from '@/misc/secure-rndstr.js';
 import { DownloadService } from '@/core/DownloadService.js';
-import { HttpRequestService } from '@/core/HttpRequestService.js';
-import { NoteUpdateService } from '@/core/NoteUpdateService.js';
-import { IdentifiableError } from '@/misc/identifiable-error.js';
 import { genAidx } from '@/misc/id/aidx.js';
 
 const _filename = fileURLToPath(import.meta.url);
@@ -98,17 +94,11 @@ async function createRandomRemoteUser(
 
 describe('ActivityPub', () => {
 	let userProfilesRepository: UserProfilesRepository;
-	let usersRepository: UsersRepository;
-	let driveFilesRepository: DriveFilesRepository;
-	let config: Config;
 	let imageService: ApImageService;
 	let noteService: ApNoteService;
 	let personService: ApPersonService;
 	let rendererService: ApRendererService;
 	let jsonLdService: JsonLdService;
-	let noteUpdateService: NoteUpdateService;
-	let httpRequestService: HttpRequestService;
-	let federatedInstanceService: FederatedInstanceService;
 	let resolver: MockResolver;
 
 	const metaInitial = {
@@ -138,12 +128,7 @@ describe('ActivityPub', () => {
 		})
 			.overrideProvider(DownloadService).useValue({
 				async downloadUrl(url: string, path: string): Promise<{ filename: string }> {
-					if (url.endsWith('.jpg')) {
-						fs.copyFileSync(
-							_dirname + '/../resources/192.jpg',
-							path,
-						);
-					} else if (url.endsWith('.png')) {
+					if (url.endsWith('.png')) {
 						fs.copyFileSync(
 							_dirname + '/../resources/hw.png',
 							path,
@@ -161,22 +146,16 @@ describe('ActivityPub', () => {
 		app.enableShutdownHooks();
 
 		userProfilesRepository = app.get(DI.userProfilesRepository);
-		usersRepository = app.get(DI.usersRepository);
-		driveFilesRepository = app.get(DI.driveFilesRepository);
-		config = app.get<Config>(DI.config);
 
 		noteService = app.get<ApNoteService>(ApNoteService);
 		personService = app.get<ApPersonService>(ApPersonService);
 		rendererService = app.get<ApRendererService>(ApRendererService);
 		imageService = app.get<ApImageService>(ApImageService);
 		jsonLdService = app.get<JsonLdService>(JsonLdService);
-		noteUpdateService = app.get<NoteUpdateService>(NoteUpdateService);
 		resolver = new MockResolver(await app.resolve<LoggerService>(LoggerService));
 
-		httpRequestService = app.get<HttpRequestService>(HttpRequestService);
-
 		// Prevent ApPersonService from fetching instance, as it causes Jest import-after-test error
-		federatedInstanceService = app.get<FederatedInstanceService>(FederatedInstanceService);
+		const federatedInstanceService = app.get<FederatedInstanceService>(FederatedInstanceService);
 		vi.spyOn(federatedInstanceService, 'fetch').mockImplementation(() => new Promise(() => { }));
 	});
 
@@ -288,94 +267,6 @@ describe('ActivityPub', () => {
 
 			const updatedUser = await personService.fetchPerson(actor.id);
 			assert.deepStrictEqual(updatedUser?.alsoKnownAs, [updatedActor.alsoKnownAs]);
-		});
-	});
-
-	describe('Collection counts', () => {
-		afterEach(() => {
-			vi.restoreAllMocks();
-			// restoreAllMocks は beforeAll で設定した FederatedInstanceService のモックも解除するため再設定する
-			vi.spyOn(federatedInstanceService, 'fetch').mockImplementation(() => new Promise(() => { }));
-		});
-
-		function createActorWithCollections(): NonTransientIActor {
-			const actor = createRandomActor();
-			return {
-				...actor,
-				followers: `${actor.id}/followers`,
-				following: `${actor.id}/following`,
-			};
-		}
-
-		test('コレクションの件数を HttpRequestService 経由で取得する', async () => {
-			const actor = createActorWithCollections();
-			resolver.register(actor.id, actor);
-
-			const totals: Record<string, number> = {
-				[`${actor.id}/followers`]: 12,
-				[`${actor.id}/following`]: 34,
-				[`${actor.id}/outbox`]: 56,
-			};
-			const getJsonSpy = vi.spyOn(httpRequestService, 'getJson').mockImplementation(async (url: string) => ({ totalItems: totals[url] }) as any);
-			const fetchSpy = vi.spyOn(globalThis, 'fetch');
-
-			const user = await personService.createPerson(actor.id, resolver);
-
-			assert.deepStrictEqual(getJsonSpy.mock.calls.map(call => call[0]).sort(), Object.keys(totals).sort());
-			assert.strictEqual(fetchSpy.mock.calls.length, 0);
-			assert.strictEqual(user.followersCount, 12);
-			assert.strictEqual(user.followingCount, 34);
-			assert.strictEqual(user.notesCount, 56);
-		});
-
-		test('totalItems が非負の整数でない場合は無視する', async () => {
-			const actor = createActorWithCollections();
-			resolver.register(actor.id, actor);
-
-			const totals: Record<string, unknown> = {
-				[`${actor.id}/followers`]: '12',
-				[`${actor.id}/following`]: -1,
-				[`${actor.id}/outbox`]: 1.5,
-			};
-			vi.spyOn(httpRequestService, 'getJson').mockImplementation(async (url: string) => ({ totalItems: totals[url] }) as any);
-
-			const user = await personService.createPerson(actor.id, resolver);
-
-			assert.strictEqual(user.followersCount, 0);
-			assert.strictEqual(user.followingCount, 0);
-			assert.strictEqual(user.notesCount, 0);
-		});
-
-		test('件数の取得に失敗してもユーザーは作成される', async () => {
-			const actor = createActorWithCollections();
-			resolver.register(actor.id, actor);
-
-			vi.spyOn(httpRequestService, 'getJson').mockRejectedValue(new Error('Blocked address: 127.0.0.1'));
-
-			const user = await personService.createPerson(actor.id, resolver);
-
-			assert.strictEqual(user.uri, actor.id);
-			assert.strictEqual(user.followersCount, 0);
-		});
-
-		test('更新時もコレクションの件数を HttpRequestService 経由で取得する', async () => {
-			const actor = createActorWithCollections();
-			resolver.register(actor.id, actor);
-			vi.spyOn(httpRequestService, 'getJson').mockRejectedValue(new Error('not found'));
-			await personService.createPerson(actor.id, resolver);
-
-			vi.spyOn(httpRequestService, 'getJson').mockReset();
-			const getJsonSpy = vi.spyOn(httpRequestService, 'getJson').mockImplementation(async () => ({ totalItems: 7 }) as any);
-			const fetchSpy = vi.spyOn(globalThis, 'fetch');
-
-			await personService.updatePerson(actor.id, resolver, actor);
-
-			assert.strictEqual(getJsonSpy.mock.calls.length, 3);
-			assert.strictEqual(fetchSpy.mock.calls.length, 0);
-			const updatedUser = await personService.fetchPerson(actor.id);
-			assert.strictEqual(updatedUser?.followersCount, 7);
-			assert.strictEqual(updatedUser?.followingCount, 7);
-			assert.strictEqual(updatedUser?.notesCount, 7);
 		});
 	});
 
@@ -629,137 +520,6 @@ describe('ActivityPub', () => {
 		});
 	});
 
-	describe('Proxy URL', () => {
-		// DBには元のURLを保存し、APIで返すときにメディアプロキシを付与する方針のため、
-		// 保存時・AP配信時にプロキシURLが混入しないことを確認する
-		let configBackup: Pick<Config, 'externalMediaProxyEnabled' | 'remoteProxy' | 'apFileBaseUrl'>;
-
-		beforeEach(() => {
-			configBackup = {
-				externalMediaProxyEnabled: config.externalMediaProxyEnabled,
-				remoteProxy: config.remoteProxy,
-				apFileBaseUrl: config.apFileBaseUrl,
-			};
-		});
-
-		afterEach(() => {
-			Object.assign(config, configBackup);
-		});
-
-		function makeEmoji(data: Partial<MiEmoji>): MiEmoji {
-			return {
-				id: genAidx(Date.now()),
-				name: 'test_emoji',
-				host: null,
-				originalUrl: 'https://s3.example.com/bucket/emoji-original.png',
-				publicUrl: 'https://s3.example.com/bucket/emoji.png',
-				type: 'image/png',
-				aliases: [],
-				license: null,
-				updatedAt: null,
-				...data,
-			} as MiEmoji;
-		}
-
-		test('AP配信するローカルの絵文字のURLにapFileBaseUrlを適用する', () => {
-			config.apFileBaseUrl = 'https://ap-files.example.com';
-			const rendered = rendererService.renderEmoji(makeEmoji({}));
-			assert.strictEqual(rendered.icon.url, 'https://ap-files.example.com/bucket/emoji.png');
-		});
-
-		test('内部ストレージの絵文字のURLにはapFileBaseUrlを適用しない', () => {
-			config.apFileBaseUrl = 'https://ap-files.example.com';
-			const url = `${config.url}/files/emoji`;
-			const rendered = rendererService.renderEmoji(makeEmoji({ publicUrl: url }));
-			assert.strictEqual(rendered.icon.url, url);
-		});
-
-		test('リモートの絵文字のURLにはapFileBaseUrlを適用しない', () => {
-			config.apFileBaseUrl = 'https://ap-files.example.com';
-			const rendered = rendererService.renderEmoji(makeEmoji({ host: 'remote.example.com', publicUrl: 'https://remote.example.com/emoji.png' }));
-			assert.strictEqual(rendered.icon.url, 'https://remote.example.com/emoji.png');
-		});
-
-		async function createPersonWithAvatarAndBanner(): Promise<MiRemoteUser> {
-			const actor = createRandomActor();
-			actor.icon = { type: 'Image', url: `${host}/icon-${secureRndstr(8)}.png` };
-			// アイコンと同じ内容だとmd5で同じドライブファイルにまとめられるため、別の画像にする
-			actor.image = { type: 'Image', url: `${host}/banner-${secureRndstr(8)}.jpg` };
-			resolver.register(actor.id, actor);
-			return await personService.createPerson(actor.id, resolver);
-		}
-
-		async function assertStoredRawUrls(userId: string): Promise<void> {
-			const user = await usersRepository.findOneByOrFail({ id: userId });
-			assert.ok(user.avatarId, 'avatarIdが設定される');
-			assert.ok(user.bannerId, 'bannerIdが設定される');
-
-			const avatar = await driveFilesRepository.findOneByOrFail({ id: user.avatarId });
-			const banner = await driveFilesRepository.findOneByOrFail({ id: user.bannerId });
-			assert.strictEqual(user.avatarUrl, avatar.webpublicUrl ?? avatar.url);
-			assert.strictEqual(user.bannerUrl, banner.webpublicUrl ?? banner.url);
-			assert.ok(!user.avatarUrl!.startsWith(`${config.mediaProxy}/`), 'avatarUrlにプロキシURLを保存しない');
-			assert.ok(!user.bannerUrl!.startsWith(`${config.mediaProxy}/`), 'bannerUrlにプロキシURLを保存しない');
-		}
-
-		test('リモートユーザーのavatarUrl/bannerUrlは元のURLで保存される', async () => {
-			const user = await createPersonWithAvatarAndBanner();
-			await assertStoredRawUrls(user.id);
-		});
-
-		test('externalMediaProxyEnabledやremoteProxyが有効でも元のURLで保存される', async () => {
-			config.externalMediaProxyEnabled = true;
-			config.remoteProxy = 'https://remote-proxy.example.com';
-
-			const user = await createPersonWithAvatarAndBanner();
-			await assertStoredRawUrls(user.id);
-		});
-
-		test('キャッシュしないリモートファイルでも元のURLで保存される', async () => {
-			updateMeta({ ...metaInitial, cacheRemoteFiles: false, proxyRemoteFiles: true });
-			try {
-				const user = await createPersonWithAvatarAndBanner();
-				await assertStoredRawUrls(user.id);
-			} finally {
-				updateMeta(metaInitial);
-			}
-		});
-
-		function localDriveFile(overrides: Partial<MiDriveFile> = {}): MiDriveFile {
-			return {
-				id: genAidx(Date.now()),
-				type: 'image/png',
-				webpublicType: null,
-				url: 'https://example.test/files/image.png',
-				webpublicUrl: null,
-				comment: null,
-				isSensitive: false,
-				properties: {},
-				uri: null,
-				userHost: null,
-				isLink: false,
-				webpublicAccessKey: null,
-				...overrides,
-			} as MiDriveFile;
-		}
-
-		test('renderDocument/renderImageのurlはプロキシを通さない', () => {
-			config.externalMediaProxyEnabled = true;
-			const file = localDriveFile({ webpublicUrl: 'https://example.test/files/webpublic.png' });
-
-			assert.strictEqual(rendererService.renderDocument(file).url, 'https://example.test/files/webpublic.png');
-			assert.strictEqual(rendererService.renderImage(file).url, 'https://example.test/files/webpublic.png');
-		});
-
-		test('renderDocument/renderImageのurlにapFileBaseUrlが適用される', () => {
-			config.apFileBaseUrl = 'https://ap-files.example.com';
-			const file = localDriveFile();
-
-			assert.strictEqual(rendererService.renderDocument(file).url, 'https://ap-files.example.com/files/image.png');
-			assert.strictEqual(rendererService.renderImage(file).url, 'https://ap-files.example.com/files/image.png');
-		});
-	});
-
 	describe('JSON-LD', () => {
 		test('Compaction', async () => {
 			const jsonLd = jsonLdService.use();
@@ -795,96 +555,6 @@ describe('ActivityPub', () => {
 				'https://example.org/ns#unknown': 'test test bar',
 				// undefined: 'test test baz',
 			});
-		});
-	});
-
-	describe('Prohibited words on Update', () => {
-		const prohibitedWord = 'apapocbanned';
-		const prohibitedWordsErrorId = '689ee33f-f97c-479a-ac49-1b9f8140af99';
-
-		async function createNoteForUpdate(content = 'test test foo'): Promise<{ post: NonTransientIPost; note: MiNote }> {
-			const actor = createRandomActor();
-			const post: NonTransientIPost = { ...createRandomNote(actor), content };
-
-			resolver.register(actor.id, actor);
-			resolver.register(post.id, post);
-
-			const note = await noteService.createNote(post.id, undefined, resolver, true);
-			assert.ok(note);
-
-			return { post, note };
-		}
-
-		function isProhibitedWordsError(err: unknown): boolean {
-			return err instanceof IdentifiableError && err.id === prohibitedWordsErrorId;
-		}
-
-		beforeEach(() => {
-			updateMeta({ ...metaInitial, prohibitedWords: [prohibitedWord] });
-		});
-
-		afterEach(() => {
-			updateMeta(metaInitial);
-		});
-
-		test('Reject update with prohibited word in text', async () => {
-			const { post, note } = await createNoteForUpdate();
-			const updateSpy = vi.spyOn(noteUpdateService, 'update');
-
-			resolver.register(post.id, { ...post, content: `test test ${prohibitedWord}` });
-
-			await assert.rejects(
-				() => noteService.updateNote(post.id, note, resolver),
-				err => isProhibitedWordsError(err),
-			);
-
-			assert.strictEqual(updateSpy.mock.calls.length, 0);
-			const stored = await noteService.fetchNote(post.id);
-			assert.strictEqual(stored?.text, 'test test foo');
-		});
-
-		test('Reject update with prohibited word in cw', async () => {
-			const { post, note } = await createNoteForUpdate();
-			const updateSpy = vi.spyOn(noteUpdateService, 'update');
-
-			resolver.register(post.id, { ...post, summary: prohibitedWord, content: 'clean text' });
-
-			await assert.rejects(
-				() => noteService.updateNote(post.id, note, resolver),
-				err => isProhibitedWordsError(err),
-			);
-
-			assert.strictEqual(updateSpy.mock.calls.length, 0);
-			const stored = await noteService.fetchNote(post.id);
-			assert.strictEqual(stored?.text, 'test test foo');
-		});
-
-		test('Reject update with prohibited word in poll choices', async () => {
-			const { post, note } = await createNoteForUpdate();
-			const updateSpy = vi.spyOn(noteUpdateService, 'update');
-
-			resolver.register(post.id, { ...post, oneOf: [{ type: 'Note', name: `choice ${prohibitedWord}` }] });
-
-			await assert.rejects(
-				() => noteService.updateNote(post.id, note, resolver),
-				err => isProhibitedWordsError(err),
-			);
-
-			assert.strictEqual(updateSpy.mock.calls.length, 0);
-			const stored = await noteService.fetchNote(post.id);
-			assert.strictEqual(stored?.text, 'test test foo');
-		});
-
-		test('Apply update without prohibited words', async () => {
-			const { post, note } = await createNoteForUpdate();
-			const updateSpy = vi.spyOn(noteUpdateService, 'update');
-
-			resolver.register(post.id, { ...post, content: 'test test updated' });
-
-			const updated = await noteService.updateNote(post.id, note, resolver);
-
-			assert.strictEqual(updateSpy.mock.calls.length, 1);
-			assert.strictEqual(updated?.text, 'test test updated');
 		});
 	});
 });

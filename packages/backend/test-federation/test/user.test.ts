@@ -120,7 +120,12 @@ describe('User', () => {
 			});
 		});
 
-		describe('isCat is federated', () => {
+		describe.each([
+			{ prop: 'isCat', initial: false, update: { isCat: true }, expected: true },
+			{ prop: 'requireSigninToViewContents', initial: undefined, update: { requireSigninToViewContents: true }, expected: true },
+			{ prop: 'makeNotesFollowersOnlyBefore', initial: undefined, update: { makeNotesFollowersOnlyBefore: 1700000000 }, expected: 1700000000 },
+			{ prop: 'makeNotesHiddenBefore', initial: undefined, update: { makeNotesHiddenBefore: 1700000000 }, expected: 1700000000 },
+		] as const)('$prop is federated', ({ prop, initial, update, expected }) => {
 			let alice: LoginUser, bob: LoginUser;
 			let bobInA: Misskey.entities.UserDetailedNotMe, aliceInB: Misskey.entities.UserDetailedNotMe;
 
@@ -136,21 +141,22 @@ describe('User', () => {
 				]);
 			});
 
-			test('Not isCat for default', () => {
-				strictEqual(aliceInB.isCat, false);
+			test('Not set for default', () => {
+				strictEqual(aliceInB[prop], initial);
 			});
 
-			test('Becoming a cat is sent to their followers', async () => {
+			// cheripia: ロックダウン機能は削除済み (#650, #860) で i/update により常に false/null に上書きされるため、isCat 以外は連合しない
+			test.skipIf(prop !== 'isCat')('Change is sent to their followers', async () => {
 				await bob.client.request('following/create', { userId: aliceInB.id });
 				// Update は「配送時点のフォロワー」にしか配送されないので、
 				// フォローが a.test 側に反映されてから i/update する
 				await waitForFollowRelation(bob, alice, 1);
 
-				await alice.client.request('i/update', { isCat: true });
+				await alice.client.request('i/update', update);
 
 				await vi.waitFor(async () => {
 					const res = await bob.client.request('users/show', { userId: aliceInB.id });
-					strictEqual(res.isCat, true);
+					strictEqual(res[prop], expected);
 				}, WAIT_FOR_FEDERATION);
 			});
 		});
@@ -170,9 +176,8 @@ describe('User', () => {
 				await waitForFollowRelation(bob, alice, 1);
 			});
 
+			// cheripia: forkでは localOnly が常に false になり、ピン留めも通常どおり連合されるため、このテストの前提が成立しない。fork版は存在しない
 			test.skip('Pinning localOnly Note is not delivered', async () => {
-				// cheripia では localOnly は常に false に固定されているため、
-				// このテストで想定する「ローカルのみでピン留めが配送されない」挙動は存在しない
 				const note = (await alice.client.request('notes/create', { text: 'a', localOnly: true })).createdNote;
 				await alice.client.request('i/pin', { noteId: note.id });
 				await sleep();
@@ -559,39 +564,6 @@ describe('User', () => {
 						return true;
 					},
 				);
-			});
-		});
-
-		describe('Remote user', () => {
-			let alice: LoginUser, bob: LoginUser;
-			let aliceInB: Misskey.entities.UserDetailedNotMe;
-
-			beforeAll(async () => {
-				[alice, bob] = await Promise.all([
-					createAccount('a.test'),
-					createAccount('b.test'),
-				]);
-
-				aliceInB = await resolveRemoteUser('a.test', alice.id, bob);
-			});
-
-			test('Bob can retrieve Alice\'s username change even though Bob does not follow Alice.', async () => {
-				const aliceFollowers = await alice.client.request('users/followers', { userId: alice.id });
-				strictEqual(aliceFollowers.length, 0);
-
-				const bobFollowers = await bob.client.request('users/followers', { userId: bob.id });
-				strictEqual(bobFollowers.length, 0);
-
-				const renewedAlice = await alice.client.request('i/update', { name: 'alice-test' });
-				strictEqual(renewedAlice.name, 'alice-test');
-				await sleep();
-
-				await bob.client.request('federation/update-remote-user', { userId: aliceInB.id });
-				await sleep();
-
-				// キャッシュされている場合、nameがnullで返ってきてnameの変更が反映されていないように見える
-				const newAliceInB = await bob.client.request('users/show', { userId: aliceInB.id });
-				strictEqual(newAliceInB.name, 'alice-test');
 			});
 		});
 	});
