@@ -392,4 +392,210 @@ describe('Channel', () => {
 			await api('notes/drafts/delete', { draftId: res.body.createdDraft.id }, alice).catch(() => {});
 		});
 	});
+
+	describe('フォロー承認制', () => {
+		let owner: misskey.entities.SignupResponse;
+		let follower: misskey.entities.SignupResponse;
+		let stranger: misskey.entities.SignupResponse;
+		let channel: misskey.entities.ChannelsCreateResponse;
+
+		beforeAll(async () => {
+			owner = await signup({ username: randomString() });
+			follower = await signup({ username: randomString() });
+			stranger = await signup({ username: randomString() });
+			const res = await api('channels/create', { name: 'locked-channel', username: randomString(), isLocked: true }, owner);
+			assert.strictEqual(res.status, 200);
+			channel = res.body;
+		});
+
+		test('承認制で作成したチャンネルはactorのisLockedがtrueになる', async () => {
+			assert.strictEqual(channel.isLocked, true, '作成結果のisLockedがtrue');
+			const show = await api('channels/show', { channelId: channel.id }, owner);
+			assert.strictEqual(show.status, 200);
+			assert.strictEqual(show.body.isLocked, true);
+			const actor = await api('users/show', { userId: channel.actorId! }, owner);
+			assert.strictEqual(actor.status, 200);
+			assert.strictEqual(actor.body.isLocked, true);
+		});
+
+		test('フォローすると承認待ちになり、メンバーには含まれない', async () => {
+			const follow = await api('channels/follow', { channelId: channel.id }, follower);
+			assert.strictEqual(follow.status, 204);
+
+			const members = await api('users/followers', { userId: channel.actorId! }, follower);
+			assert.strictEqual(members.status, 200);
+			assert.strictEqual(members.body.length, 0, '承認前はメンバーに含まれない');
+
+			const requests = await api('channels/members/requests', { channelId: channel.id }, owner);
+			assert.strictEqual(requests.status, 200);
+			assert.ok(requests.body.some((req: { follower: { id: string } }) => req.follower.id === follower.id), '承認待ちに入る');
+		});
+
+		test('管理者以外は承認待ち一覧を取得できない', async () => {
+			const res = await api('channels/members/requests', { channelId: channel.id }, stranger);
+			assert.strictEqual(res.status, 400);
+			assert.strictEqual(castAsError(res.body as any).error.code, 'ACCESS_DENIED');
+		});
+
+		test('管理者以外は承認・拒否・解除できない', async () => {
+			const accept = await api('channels/members/accept', { channelId: channel.id, userId: follower.id }, stranger);
+			assert.strictEqual(accept.status, 400);
+			const reject = await api('channels/members/reject', { channelId: channel.id, userId: follower.id }, stranger);
+			assert.strictEqual(reject.status, 400);
+			const remove = await api('channels/members/remove', { channelId: channel.id, userId: follower.id }, stranger);
+			assert.strictEqual(remove.status, 400);
+		});
+
+		test('管理者が承認するとメンバーになる', async () => {
+			const accept = await api('channels/members/accept', { channelId: channel.id, userId: follower.id }, owner);
+			assert.strictEqual(accept.status, 204);
+
+			const members = await api('users/followers', { userId: channel.actorId! }, follower);
+			assert.strictEqual(members.status, 200);
+			assert.ok(members.body.some((f) => f.follower?.id === follower.id), '承認後はメンバーに含まれる');
+
+			const requests = await api('channels/members/requests', { channelId: channel.id }, owner);
+			assert.strictEqual(requests.body.length, 0, '承認待ちから消える');
+		});
+
+		test('管理者がフォロワーを解除できる', async () => {
+			const remove = await api('channels/members/remove', { channelId: channel.id, userId: follower.id }, owner);
+			assert.strictEqual(remove.status, 204);
+
+			const members = await api('users/followers', { userId: channel.actorId! }, follower);
+			assert.strictEqual(members.body.length, 0, '解除後はメンバーに含まれない');
+		});
+
+		test('フォローしていないユーザーは解除できず、NOT_FOLLOWING を返す', async () => {
+			const nonFollower = await signup({ username: randomString() });
+
+			const remove = await api('channels/members/remove', { channelId: channel.id, userId: nonFollower.id }, owner);
+			assert.strictEqual(remove.status, 400);
+			assert.strictEqual(castAsError(remove.body as any).error.code, 'NOT_FOLLOWING');
+		});
+
+		test('承認待ちのユーザーは解除できず、NOT_FOLLOWING を返して保留が残る', async () => {
+			const pending = await signup({ username: randomString() });
+			const follow = await api('channels/follow', { channelId: channel.id }, pending);
+			assert.strictEqual(follow.status, 204);
+
+			const remove = await api('channels/members/remove', { channelId: channel.id, userId: pending.id }, owner);
+			assert.strictEqual(remove.status, 400);
+			assert.strictEqual(castAsError(remove.body as any).error.code, 'NOT_FOLLOWING');
+
+			const requests = await api('channels/members/requests', { channelId: channel.id }, owner);
+			assert.ok(requests.body.some((req: { follower: { id: string } }) => req.follower.id === pending.id), '保留中のリクエストは残る');
+		});
+
+		test('承認待ちのフォローを拒否できる', async () => {
+			const follower2 = await signup({ username: randomString() });
+			await api('channels/follow', { channelId: channel.id }, follower2);
+
+			const reject = await api('channels/members/reject', { channelId: channel.id, userId: follower2.id }, owner);
+			assert.strictEqual(reject.status, 204);
+
+			const requests = await api('channels/members/requests', { channelId: channel.id }, owner);
+			assert.ok(!requests.body.some((req: { follower: { id: string } }) => req.follower.id === follower2.id), '拒否後は承認待ちから消える');
+		});
+
+		test('承認制を解除すると承認待ちが一括承認される', async () => {
+			const follower3 = await signup({ username: randomString() });
+			await api('channels/follow', { channelId: channel.id }, follower3);
+
+			const update = await api('channels/update', { channelId: channel.id, isLocked: false }, owner);
+			assert.strictEqual(update.status, 200);
+			assert.strictEqual(update.body.isLocked, false);
+
+			const members = await api('users/followers', { userId: channel.actorId! }, owner);
+			assert.ok(members.body.some((f) => f.follower?.id === follower3.id), '一括承認される');
+
+			const requests = await api('channels/members/requests', { channelId: channel.id }, owner);
+			assert.strictEqual(requests.body.length, 0, '承認待ちは空になる');
+		});
+	});
+
+	describe('管理者の自動フォロー承認', () => {
+		let owner: misskey.entities.SignupResponse;
+		let moderator: misskey.entities.SignupResponse;
+		let stranger: misskey.entities.SignupResponse;
+		let channel: misskey.entities.ChannelsCreateResponse;
+
+		const isMember = async (userId: string, as: misskey.entities.SignupResponse): Promise<boolean> => {
+			const res = await api('users/followers', { userId: channel.actorId! }, as);
+			assert.strictEqual(res.status, 200);
+			return res.body.some((f) => f.follower?.id === userId);
+		};
+
+		const hasPendingRequest = async (userId: string): Promise<boolean> => {
+			const res = await api('channels/members/requests', { channelId: channel.id }, owner);
+			assert.strictEqual(res.status, 200);
+			return res.body.some((req: { follower: { id: string } }) => req.follower.id === userId);
+		};
+
+		beforeAll(async () => {
+			owner = await signup({ username: randomString() });
+			moderator = await signup({ username: randomString() });
+			stranger = await signup({ username: randomString() });
+
+			const role = await api('admin/roles/create', {
+				name: randomString(),
+				description: '',
+				color: null,
+				iconUrl: null,
+				target: 'manual',
+				condFormula: {},
+				displayOrder: 0,
+				canEditMembersByModerator: false,
+				asBadge: false,
+				isAdministrator: false,
+				isExplorable: false,
+				isModerator: true,
+				isPublic: false,
+				policies: {},
+			}, root);
+			assert.strictEqual(role.status, 200, 'モデレーターロールが作成されること');
+
+			const assign = await api('admin/roles/assign', { expiresAt: null, roleId: role.body.id, userId: moderator.id }, root);
+			assert.strictEqual(assign.status, 204, 'モデレーターロールが割り当てられること');
+
+			const res = await api('channels/create', { name: 'locked-privilege-channel', username: randomString(), isLocked: true }, owner);
+			assert.strictEqual(res.status, 200);
+			channel = res.body;
+			assert.strictEqual(channel.isLocked, true, '承認制チャンネルであること');
+		});
+
+		test('チャンネル管理者は即メンバーになる', async () => {
+			const follow = await api('channels/follow', { channelId: channel.id }, owner);
+			assert.strictEqual(follow.status, 204);
+			assert.ok(await isMember(owner.id, owner), '即メンバーになる');
+			assert.ok(!(await hasPendingRequest(owner.id)), '承認待ちに入らない');
+		});
+
+		test('インスタンスのモデレーターは即メンバーになる', async () => {
+			const follow = await api('channels/follow', { channelId: channel.id }, moderator);
+			assert.strictEqual(follow.status, 204);
+			assert.ok(await isMember(moderator.id, owner), '即メンバーになる');
+			assert.ok(!(await hasPendingRequest(moderator.id)), '承認待ちに入らない');
+		});
+
+		test('承認権限のないユーザーは承認待ちになる', async () => {
+			const follow = await api('channels/follow', { channelId: channel.id }, stranger);
+			assert.strictEqual(follow.status, 204);
+			assert.ok(!(await isMember(stranger.id, owner)), 'メンバーにならない');
+			assert.ok(await hasPendingRequest(stranger.id), '承認待ちに入る');
+		});
+
+		test('承認制でないチャンネルでは権限の有無に関わらず即メンバーになる', async () => {
+			const unlocked = await api('channels/create', { name: 'unlocked-privilege-channel', username: randomString() }, owner);
+			assert.strictEqual(unlocked.status, 200);
+			assert.strictEqual(unlocked.body.isLocked, false);
+
+			const follow = await api('channels/follow', { channelId: unlocked.body.id }, stranger);
+			assert.strictEqual(follow.status, 204);
+
+			const members = await api('users/followers', { userId: unlocked.body.actorId! }, owner);
+			assert.strictEqual(members.status, 200);
+			assert.ok(members.body.some((f) => f.follower?.id === stranger.id), '即メンバーになる');
+		});
+	});
 });
