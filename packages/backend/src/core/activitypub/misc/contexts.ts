@@ -573,10 +573,21 @@ const extension_context_definition = {
 	'_misskey_talk': 'misskey:_misskey_talk',
 	'isCat': 'misskey:isCat',
 	// cheripia
+	kozakura: 'https://activitypub.kzkr.xyz/ns#',
 	yojoart: 'https://yojoart.kzkr.xyz/ns#',
 	'banner': 'yojoart:banner',
 	'Game': 'yojoart:Game',
 	'_yojoart_clips': 'yojoart:_yojoart_clips',
+	'_cheripia_decorations': 'kozakura:_cheripia_decorations',
+	'Decoration': 'kozakura:Decoration',
+	'required_properties': 'kozakura:required_properties',
+	'angle': { '@id': 'kozakura:angle', '@type': 'xsd:double' },
+	'flipV': { '@id': 'kozakura:flipV', '@type': 'xsd:boolean' },
+	'flipH': { '@id': 'kozakura:flipH', '@type': 'xsd:boolean' },
+	'offsetX': { '@id': 'kozakura:offsetX', '@type': 'xsd:double' },
+	'offsetY': { '@id': 'kozakura:offsetY', '@type': 'xsd:double' },
+	'scale': { '@id': 'kozakura:scale', '@type': 'xsd:double' },
+	'opacity': { '@id': 'kozakura:opacity', '@type': 'xsd:double' },
 	// vcard
 	vcard: 'http://www.w3.org/2006/vcard/ns#',
 	// CherryPick

@@ -523,7 +523,7 @@ export class UserEntityService implements OnModuleInit {
 			host: user.host,
 			avatarUrl: this.getAvatarUrl(user),
 			avatarBlurhash: (user.avatarId == null ? null : user.avatarBlurhash),
-			avatarDecorations: user.avatarDecorations.length > 0 ? this.avatarDecorationService.getAll((user.host === null) ? 'local' : 'remoteOnly', false).then(decorations => user.avatarDecorations.filter(ud => decorations.some(d => d.id === ud.id)).map(ud => ({
+			avatarDecorations: user.avatarDecorations.length > 0 ? this.avatarDecorationService.getDecorationsByIds((user.host === null) ? 'local' : { host: user.host }, user.avatarDecorations.map(ud => ud.id)).then(decorations => user.avatarDecorations.filter(ud => decorations.has(ud.id)).map(ud => ({
 				id: ud.id,
 				angle: ud.angle || undefined,
 				flipH: ud.flipH || undefined,
@@ -531,7 +531,7 @@ export class UserEntityService implements OnModuleInit {
 				offsetY: ud.offsetY || undefined,
 				scale: ud.scale || undefined,
 				opacity: ud.opacity || undefined,
-				url: this.avatarDecorationService.getPublicUrl(decorations.find(d => d.id === ud.id)!),
+				url: this.avatarDecorationService.getPublicUrl(decorations.get(ud.id)!),
 			}))) : [],
 			isLocked: user.isLocked,
 			isBot: user.isBot,
