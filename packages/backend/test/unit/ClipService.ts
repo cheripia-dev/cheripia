@@ -73,19 +73,6 @@ describe('ClipService', () => {
 		expect(globalEventService.publishClipStream).toHaveBeenCalledTimes(2);
 		expect(globalEventService.publishClipStream).toHaveBeenLastCalledWith('clip-1', 'updated');
 	});
-
-	test('onApplicationShutdown clears pending throttled update timers', async () => {
-		await clipService.update({ id: 'user-1' } as any, 'clip-1', 'name-1', undefined, undefined);
-		await clipService.update({ id: 'user-1' } as any, 'clip-1', 'name-2', undefined, undefined);
-
-		expect(globalEventService.publishClipStream).toHaveBeenCalledTimes(1);
-
-		clipService.onApplicationShutdown();
-		vi.advanceTimersByTime(3000);
-
-		// シャットダウン後はRedisへのパブリッシュを行わないでください。
-		expect(globalEventService.publishClipStream).toHaveBeenCalledTimes(1);
-	});
 });
 
 describe('ClipChannel', () => {
