@@ -1342,7 +1342,7 @@ export type paths = {
          * channels/members/accept
          * @description No description provided.
          *
-         *     **Credential required**: *Yes* / **Permission**: *write:following*
+         *     **Credential required**: *Yes* / **Permission**: *write:channels*
          */
         post: operations['channels___members___accept'];
     };
@@ -1351,7 +1351,7 @@ export type paths = {
          * channels/members/reject
          * @description No description provided.
          *
-         *     **Credential required**: *Yes* / **Permission**: *write:following*
+         *     **Credential required**: *Yes* / **Permission**: *write:channels*
          */
         post: operations['channels___members___reject'];
     };
@@ -1360,7 +1360,7 @@ export type paths = {
          * channels/members/remove
          * @description No description provided.
          *
-         *     **Credential required**: *Yes* / **Permission**: *write:following*
+         *     **Credential required**: *Yes* / **Permission**: *write:channels*
          */
         post: operations['channels___members___remove'];
     };
@@ -1369,7 +1369,7 @@ export type paths = {
          * channels/members/requests
          * @description Show everyone that requested to follow this channel.
          *
-         *     **Credential required**: *Yes* / **Permission**: *read:following*
+         *     **Credential required**: *Yes* / **Permission**: *read:channels*
          */
         post: operations['channels___members___requests'];
     };

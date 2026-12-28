@@ -25,7 +25,7 @@ export const meta = {
 
 	requireCredential: true,
 
-	kind: 'write:following',
+	kind: 'write:channels',
 
 	errors: {
 		noSuchChannel: {

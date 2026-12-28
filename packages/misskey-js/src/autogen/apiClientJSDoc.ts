@@ -1633,7 +1633,7 @@ declare module '../api.js' {
     /**
      * No description provided.
      * 
-     * **Credential required**: *Yes* / **Permission**: *write:following*
+     * **Credential required**: *Yes* / **Permission**: *write:channels*
      */
     request<E extends 'channels/members/accept', P extends Endpoints[E]['req']>(
       endpoint: E,
@@ -1644,7 +1644,7 @@ declare module '../api.js' {
     /**
      * No description provided.
      * 
-     * **Credential required**: *Yes* / **Permission**: *write:following*
+     * **Credential required**: *Yes* / **Permission**: *write:channels*
      */
     request<E extends 'channels/members/reject', P extends Endpoints[E]['req']>(
       endpoint: E,
@@ -1655,7 +1655,7 @@ declare module '../api.js' {
     /**
      * No description provided.
      * 
-     * **Credential required**: *Yes* / **Permission**: *write:following*
+     * **Credential required**: *Yes* / **Permission**: *write:channels*
      */
     request<E extends 'channels/members/remove', P extends Endpoints[E]['req']>(
       endpoint: E,
@@ -1666,7 +1666,7 @@ declare module '../api.js' {
     /**
      * Show everyone that requested to follow this channel.
      * 
-     * **Credential required**: *Yes* / **Permission**: *read:following*
+     * **Credential required**: *Yes* / **Permission**: *read:channels*
      */
     request<E extends 'channels/members/requests', P extends Endpoints[E]['req']>(
       endpoint: E,
