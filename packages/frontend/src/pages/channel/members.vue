@@ -5,8 +5,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <div class="_gaps_m">
-	<section v-if="canManage" class="_gaps">
-		<div :class="$style.sectionTitle"><i class="ti ti-user-clock ti-fw"></i><span>{{ i18n.ts._channel.pendingMembers }}</span></div>
+	<section v-if="canManage && channel.isLocked" class="_gaps">
+		<div :class="$style.sectionTitle"><i class="ti ti-user-clock ti-fw"></i><span>{{ i18n.ts._channel.pendingFollowers }}</span></div>
 		<MkPagination :paginator="requestsPaginator">
 			<template #empty><MkResult type="empty" :text="i18n.ts.noFollowRequests"/></template>
 			<template #default="{ items }">
@@ -35,7 +35,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<div :class="$style.sectionTitle"><i class="ti ti-users ti-fw"></i><span>{{ i18n.ts.members }}</span></div>
 		<!-- actorId が無い旧チャンネルはメンバーが存在しないのと同じなので API を呼ばず空を表示する -->
 		<MkPagination v-if="channel.actorId" :paginator="membersPaginator">
-			<template #empty><MkResult type="empty" :text="i18n.ts._channel.noMembers"/></template>
+			<template #empty><MkResult type="empty" :text="i18n.ts._channel.noFollowers"/></template>
 			<template #default="{ items }">
 				<div class="_gaps">
 					<div v-for="following in items" :key="following.id" class="_panel" :class="$style.user">
@@ -46,14 +46,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 								<p :class="$style.acct">@{{ acct(following.follower!) }}</p>
 							</div>
 							<div v-if="canManage" :class="$style.commands">
-								<MkButton rounded danger @click="remove(following.follower!)"><i class="ti ti-user-minus"></i> {{ i18n.ts._channel.removeMember }}</MkButton>
+								<MkButton rounded danger @click="remove(following.follower!)"><i class="ti ti-user-minus"></i> {{ i18n.ts._channel.removeFollower }}</MkButton>
 							</div>
 						</div>
 					</div>
 				</div>
 			</template>
 		</MkPagination>
-		<MkResult v-else type="empty" :text="i18n.ts._channel.noMembers"/>
+		<MkResult v-else type="empty" :text="i18n.ts._channel.noFollowers"/>
 	</section>
 </div>
 </template>
@@ -133,7 +133,7 @@ async function reject(user: Misskey.entities.UserLite): Promise<void> {
 async function remove(user: Misskey.entities.UserLite): Promise<void> {
 	const { canceled } = await os.confirm({
 		type: 'warning',
-		text: i18n.tsx._channel.removeMemberConfirm({ name: user.name || user.username }),
+		text: i18n.tsx._channel.removeFollowerConfirm({ name: user.name || user.username }),
 	});
 
 	if (canceled) return;

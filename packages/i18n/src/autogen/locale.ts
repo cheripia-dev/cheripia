@@ -10753,21 +10753,21 @@ export interface Locale extends ILocale {
          */
         "nameOnly": string;
         /**
-         * 保留中のメンバー
+         * 承認待ちのフォロワー
          */
-        "pendingMembers": string;
+        "pendingFollowers": string;
         /**
-         * メンバーから削除
+         * フォロワーから削除
          */
-        "removeMember": string;
+        "removeFollower": string;
         /**
-         * メンバーから{name}を削除しますか？
+         * フォロワーから{name}を削除しますか？
          */
-        "removeMemberConfirm": ParameterizedString<"name">;
+        "removeFollowerConfirm": ParameterizedString<"name">;
         /**
-         * メンバーはいません
+         * フォロワーはいません
          */
-        "noMembers": string;
+        "noFollowers": string;
     };
     "_menuDisplay": {
         /**

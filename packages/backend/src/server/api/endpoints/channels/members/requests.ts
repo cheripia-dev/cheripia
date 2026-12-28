@@ -17,7 +17,7 @@ export const meta = {
 
 	requireCredential: true,
 
-	kind: 'read:following',
+	kind: 'read:channels',
 
 	description: 'Show everyone that requested to follow this channel.',
 
@@ -95,16 +95,16 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				throw new ApiError(meta.errors.noSuchChannel);
 			}
 
-			if (channel.actorId == null) {
-				return [];
-			}
-
 			const iAmModerator = await this.roleService.isModerator(me);
 			if (channel.userId !== me.id && !iAmModerator) {
 				throw new ApiError(meta.errors.accessDenied);
 			}
 			if (channel.host !== null) {
 				throw new ApiError(meta.errors.accessDenied);
+			}
+
+			if (channel.actorId == null) {
+				return [];
 			}
 
 			const query = this.queryService.makePaginationQuery(this.followRequestsRepository.createQueryBuilder('request'), ps.sinceId, ps.untilId, ps.sinceDate, ps.untilDate)
