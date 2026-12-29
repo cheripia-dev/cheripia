@@ -1635,7 +1635,7 @@ declare module '../api.js' {
      * 
      * **Credential required**: *Yes* / **Permission**: *write:channels*
      */
-    request<E extends 'channels/members/accept', P extends Endpoints[E]['req']>(
+    request<E extends 'channels/followers/accept', P extends Endpoints[E]['req']>(
       endpoint: E,
       params: P,
       credential?: string | null,
@@ -1646,7 +1646,7 @@ declare module '../api.js' {
      * 
      * **Credential required**: *Yes* / **Permission**: *write:channels*
      */
-    request<E extends 'channels/members/reject', P extends Endpoints[E]['req']>(
+    request<E extends 'channels/followers/reject', P extends Endpoints[E]['req']>(
       endpoint: E,
       params: P,
       credential?: string | null,
@@ -1657,7 +1657,7 @@ declare module '../api.js' {
      * 
      * **Credential required**: *Yes* / **Permission**: *write:channels*
      */
-    request<E extends 'channels/members/remove', P extends Endpoints[E]['req']>(
+    request<E extends 'channels/followers/remove', P extends Endpoints[E]['req']>(
       endpoint: E,
       params: P,
       credential?: string | null,
@@ -1668,7 +1668,7 @@ declare module '../api.js' {
      * 
      * **Credential required**: *Yes* / **Permission**: *read:channels*
      */
-    request<E extends 'channels/members/requests', P extends Endpoints[E]['req']>(
+    request<E extends 'channels/followers/requests', P extends Endpoints[E]['req']>(
       endpoint: E,
       params: P,
       credential?: string | null,

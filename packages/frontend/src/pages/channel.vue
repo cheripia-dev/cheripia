@@ -61,8 +61,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<MkInfo warn>{{ i18n.ts.notesSearchNotAvailable }}</MkInfo>
 			</div>
 		</div>
-		<div v-else-if="tab === 'members'">
-			<XChannelMembers v-if="channel" :channel="channel"/>
+		<div v-else-if="tab === 'followers'">
+			<XChannelFollowers v-if="channel" :channel="channel"/>
 		</div>
 	</div>
 	<template #footer>
@@ -82,7 +82,7 @@ import { computed, watch, ref, markRaw, shallowRef } from 'vue';
 import * as Misskey from 'misskey-js';
 import { url } from '@@/js/config.js';
 import { useInterval } from '@@/js/use-interval.js';
-import XChannelMembers from './channel/members.vue';
+import XChannelFollowers from './channel/followers.vue';
 import type { PageHeaderItem } from '@/types/page-header.js';
 import MkPostForm from '@/components/MkPostForm.vue';
 import MkStreamingNotesTimeline from '@/components/MkStreamingNotesTimeline.vue';
@@ -348,8 +348,8 @@ const headerTabs = computed(() => [{
 	title: i18n.ts.search,
 	icon: 'ti ti-search',
 }, {
-	key: 'members',
-	title: i18n.ts.members,
+	key: 'followers',
+	title: i18n.ts.followers,
 	icon: 'ti ti-users',
 }]);
 

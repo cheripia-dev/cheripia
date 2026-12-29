@@ -1091,22 +1091,22 @@ type ChannelsFollowedRequest = operations['channels___followed']['requestBody'][
 type ChannelsFollowedResponse = operations['channels___followed']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
+type ChannelsFollowersAcceptRequest = operations['channels___followers___accept']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChannelsFollowersRejectRequest = operations['channels___followers___reject']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChannelsFollowersRemoveRequest = operations['channels___followers___remove']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChannelsFollowersRequestsRequest = operations['channels___followers___requests']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChannelsFollowersRequestsResponse = operations['channels___followers___requests']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
 type ChannelsFollowRequest = operations['channels___follow']['requestBody']['content']['application/json'];
-
-// @public (undocumented)
-type ChannelsMembersAcceptRequest = operations['channels___members___accept']['requestBody']['content']['application/json'];
-
-// @public (undocumented)
-type ChannelsMembersRejectRequest = operations['channels___members___reject']['requestBody']['content']['application/json'];
-
-// @public (undocumented)
-type ChannelsMembersRemoveRequest = operations['channels___members___remove']['requestBody']['content']['application/json'];
-
-// @public (undocumented)
-type ChannelsMembersRequestsRequest = operations['channels___members___requests']['requestBody']['content']['application/json'];
-
-// @public (undocumented)
-type ChannelsMembersRequestsResponse = operations['channels___members___requests']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type ChannelsMuteCreateRequest = operations['channels___mute___create']['requestBody']['content']['application/json'];
@@ -1919,11 +1919,11 @@ declare namespace entities {
         ChannelsFollowRequest,
         ChannelsFollowedRequest,
         ChannelsFollowedResponse,
-        ChannelsMembersAcceptRequest,
-        ChannelsMembersRejectRequest,
-        ChannelsMembersRemoveRequest,
-        ChannelsMembersRequestsRequest,
-        ChannelsMembersRequestsResponse,
+        ChannelsFollowersAcceptRequest,
+        ChannelsFollowersRejectRequest,
+        ChannelsFollowersRemoveRequest,
+        ChannelsFollowersRequestsRequest,
+        ChannelsFollowersRequestsResponse,
         ChannelsMuteCreateRequest,
         ChannelsMuteDeleteRequest,
         ChannelsMuteListResponse,

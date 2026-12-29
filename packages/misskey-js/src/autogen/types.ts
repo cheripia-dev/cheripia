@@ -1337,41 +1337,41 @@ export type paths = {
          */
         post: operations['channels___followed'];
     };
-    '/channels/members/accept': {
+    '/channels/followers/accept': {
         /**
-         * channels/members/accept
+         * channels/followers/accept
          * @description No description provided.
          *
          *     **Credential required**: *Yes* / **Permission**: *write:channels*
          */
-        post: operations['channels___members___accept'];
+        post: operations['channels___followers___accept'];
     };
-    '/channels/members/reject': {
+    '/channels/followers/reject': {
         /**
-         * channels/members/reject
+         * channels/followers/reject
          * @description No description provided.
          *
          *     **Credential required**: *Yes* / **Permission**: *write:channels*
          */
-        post: operations['channels___members___reject'];
+        post: operations['channels___followers___reject'];
     };
-    '/channels/members/remove': {
+    '/channels/followers/remove': {
         /**
-         * channels/members/remove
+         * channels/followers/remove
          * @description No description provided.
          *
          *     **Credential required**: *Yes* / **Permission**: *write:channels*
          */
-        post: operations['channels___members___remove'];
+        post: operations['channels___followers___remove'];
     };
-    '/channels/members/requests': {
+    '/channels/followers/requests': {
         /**
-         * channels/members/requests
+         * channels/followers/requests
          * @description Show everyone that requested to follow this channel.
          *
          *     **Credential required**: *Yes* / **Permission**: *read:channels*
          */
-        post: operations['channels___members___requests'];
+        post: operations['channels___followers___requests'];
     };
     '/channels/mute/create': {
         /**
@@ -17213,7 +17213,7 @@ export interface operations {
             };
         };
     };
-    channels___members___accept: {
+    channels___followers___accept: {
         requestBody: {
             content: {
                 'application/json': {
@@ -17278,7 +17278,7 @@ export interface operations {
             };
         };
     };
-    channels___members___reject: {
+    channels___followers___reject: {
         requestBody: {
             content: {
                 'application/json': {
@@ -17343,7 +17343,7 @@ export interface operations {
             };
         };
     };
-    channels___members___remove: {
+    channels___followers___remove: {
         requestBody: {
             content: {
                 'application/json': {
@@ -17417,7 +17417,7 @@ export interface operations {
             };
         };
     };
-    channels___members___requests: {
+    channels___followers___requests: {
         requestBody: {
             content: {
                 'application/json': {

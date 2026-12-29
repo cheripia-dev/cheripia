@@ -418,58 +418,58 @@ describe('Channel', () => {
 			assert.strictEqual(actor.body.isLocked, true);
 		});
 
-		test('フォローすると承認待ちになり、メンバーには含まれない', async () => {
+		test('フォローすると承認待ちになり、フォロワーには含まれない', async () => {
 			const follow = await api('channels/follow', { channelId: channel.id }, follower);
 			assert.strictEqual(follow.status, 204);
 
-			const members = await api('users/followers', { userId: channel.actorId! }, follower);
-			assert.strictEqual(members.status, 200);
-			assert.strictEqual(members.body.length, 0, '承認前はメンバーに含まれない');
+			const followers = await api('users/followers', { userId: channel.actorId! }, follower);
+			assert.strictEqual(followers.status, 200);
+			assert.strictEqual(followers.body.length, 0, '承認前はフォロワーに含まれない');
 
-			const requests = await api('channels/members/requests', { channelId: channel.id }, owner);
+			const requests = await api('channels/followers/requests', { channelId: channel.id }, owner);
 			assert.strictEqual(requests.status, 200);
 			assert.ok(requests.body.some((req: { follower: { id: string } }) => req.follower.id === follower.id), '承認待ちに入る');
 		});
 
 		test('管理者以外は承認待ち一覧を取得できない', async () => {
-			const res = await api('channels/members/requests', { channelId: channel.id }, stranger);
+			const res = await api('channels/followers/requests', { channelId: channel.id }, stranger);
 			assert.strictEqual(res.status, 400);
 			assert.strictEqual(castAsError(res.body as any).error.code, 'ACCESS_DENIED');
 		});
 
 		test('管理者以外は承認・拒否・解除できない', async () => {
-			const accept = await api('channels/members/accept', { channelId: channel.id, userId: follower.id }, stranger);
+			const accept = await api('channels/followers/accept', { channelId: channel.id, userId: follower.id }, stranger);
 			assert.strictEqual(accept.status, 400);
-			const reject = await api('channels/members/reject', { channelId: channel.id, userId: follower.id }, stranger);
+			const reject = await api('channels/followers/reject', { channelId: channel.id, userId: follower.id }, stranger);
 			assert.strictEqual(reject.status, 400);
-			const remove = await api('channels/members/remove', { channelId: channel.id, userId: follower.id }, stranger);
+			const remove = await api('channels/followers/remove', { channelId: channel.id, userId: follower.id }, stranger);
 			assert.strictEqual(remove.status, 400);
 		});
 
-		test('管理者が承認するとメンバーになる', async () => {
-			const accept = await api('channels/members/accept', { channelId: channel.id, userId: follower.id }, owner);
+		test('管理者が承認するとフォロワーになる', async () => {
+			const accept = await api('channels/followers/accept', { channelId: channel.id, userId: follower.id }, owner);
 			assert.strictEqual(accept.status, 204);
 
-			const members = await api('users/followers', { userId: channel.actorId! }, follower);
-			assert.strictEqual(members.status, 200);
-			assert.ok(members.body.some((f) => f.follower?.id === follower.id), '承認後はメンバーに含まれる');
+			const followers = await api('users/followers', { userId: channel.actorId! }, follower);
+			assert.strictEqual(followers.status, 200);
+			assert.ok(followers.body.some((f) => f.follower?.id === follower.id), '承認後はフォロワーに含まれる');
 
-			const requests = await api('channels/members/requests', { channelId: channel.id }, owner);
+			const requests = await api('channels/followers/requests', { channelId: channel.id }, owner);
 			assert.strictEqual(requests.body.length, 0, '承認待ちから消える');
 		});
 
 		test('管理者がフォロワーを解除できる', async () => {
-			const remove = await api('channels/members/remove', { channelId: channel.id, userId: follower.id }, owner);
+			const remove = await api('channels/followers/remove', { channelId: channel.id, userId: follower.id }, owner);
 			assert.strictEqual(remove.status, 204);
 
-			const members = await api('users/followers', { userId: channel.actorId! }, follower);
-			assert.strictEqual(members.body.length, 0, '解除後はメンバーに含まれない');
+			const followers = await api('users/followers', { userId: channel.actorId! }, follower);
+			assert.strictEqual(followers.body.length, 0, '解除後はフォロワーに含まれない');
 		});
 
 		test('フォローしていないユーザーは解除できず、NOT_FOLLOWING を返す', async () => {
 			const nonFollower = await signup({ username: randomString() });
 
-			const remove = await api('channels/members/remove', { channelId: channel.id, userId: nonFollower.id }, owner);
+			const remove = await api('channels/followers/remove', { channelId: channel.id, userId: nonFollower.id }, owner);
 			assert.strictEqual(remove.status, 400);
 			assert.strictEqual(castAsError(remove.body as any).error.code, 'NOT_FOLLOWING');
 		});
@@ -479,11 +479,11 @@ describe('Channel', () => {
 			const follow = await api('channels/follow', { channelId: channel.id }, pending);
 			assert.strictEqual(follow.status, 204);
 
-			const remove = await api('channels/members/remove', { channelId: channel.id, userId: pending.id }, owner);
+			const remove = await api('channels/followers/remove', { channelId: channel.id, userId: pending.id }, owner);
 			assert.strictEqual(remove.status, 400);
 			assert.strictEqual(castAsError(remove.body as any).error.code, 'NOT_FOLLOWING');
 
-			const requests = await api('channels/members/requests', { channelId: channel.id }, owner);
+			const requests = await api('channels/followers/requests', { channelId: channel.id }, owner);
 			assert.ok(requests.body.some((req: { follower: { id: string } }) => req.follower.id === pending.id), '保留中のリクエストは残る');
 		});
 
@@ -491,10 +491,10 @@ describe('Channel', () => {
 			const follower2 = await signup({ username: randomString() });
 			await api('channels/follow', { channelId: channel.id }, follower2);
 
-			const reject = await api('channels/members/reject', { channelId: channel.id, userId: follower2.id }, owner);
+			const reject = await api('channels/followers/reject', { channelId: channel.id, userId: follower2.id }, owner);
 			assert.strictEqual(reject.status, 204);
 
-			const requests = await api('channels/members/requests', { channelId: channel.id }, owner);
+			const requests = await api('channels/followers/requests', { channelId: channel.id }, owner);
 			assert.ok(!requests.body.some((req: { follower: { id: string } }) => req.follower.id === follower2.id), '拒否後は承認待ちから消える');
 		});
 
@@ -506,10 +506,10 @@ describe('Channel', () => {
 			assert.strictEqual(update.status, 200);
 			assert.strictEqual(update.body.isLocked, false);
 
-			const members = await api('users/followers', { userId: channel.actorId! }, owner);
-			assert.ok(members.body.some((f) => f.follower?.id === follower3.id), '一括承認される');
+			const followers = await api('users/followers', { userId: channel.actorId! }, owner);
+			assert.ok(followers.body.some((f) => f.follower?.id === follower3.id), '一括承認される');
 
-			const requests = await api('channels/members/requests', { channelId: channel.id }, owner);
+			const requests = await api('channels/followers/requests', { channelId: channel.id }, owner);
 			assert.strictEqual(requests.body.length, 0, '承認待ちは空になる');
 		});
 	});
@@ -520,14 +520,14 @@ describe('Channel', () => {
 		let stranger: misskey.entities.SignupResponse;
 		let channel: misskey.entities.ChannelsCreateResponse;
 
-		const isMember = async (userId: string, as: misskey.entities.SignupResponse): Promise<boolean> => {
+		const isFollower = async (userId: string, as: misskey.entities.SignupResponse): Promise<boolean> => {
 			const res = await api('users/followers', { userId: channel.actorId! }, as);
 			assert.strictEqual(res.status, 200);
 			return res.body.some((f) => f.follower?.id === userId);
 		};
 
 		const hasPendingRequest = async (userId: string): Promise<boolean> => {
-			const res = await api('channels/members/requests', { channelId: channel.id }, owner);
+			const res = await api('channels/followers/requests', { channelId: channel.id }, owner);
 			assert.strictEqual(res.status, 200);
 			return res.body.some((req: { follower: { id: string } }) => req.follower.id === userId);
 		};
@@ -564,28 +564,28 @@ describe('Channel', () => {
 			assert.strictEqual(channel.isLocked, true, '承認制チャンネルであること');
 		});
 
-		test('チャンネル管理者は即メンバーになる', async () => {
+		test('チャンネル管理者は即フォロワーになる', async () => {
 			const follow = await api('channels/follow', { channelId: channel.id }, owner);
 			assert.strictEqual(follow.status, 204);
-			assert.ok(await isMember(owner.id, owner), '即メンバーになる');
+			assert.ok(await isFollower(owner.id, owner), '即フォロワーになる');
 			assert.ok(!(await hasPendingRequest(owner.id)), '承認待ちに入らない');
 		});
 
-		test('インスタンスのモデレーターは即メンバーになる', async () => {
+		test('インスタンスのモデレーターは即フォロワーになる', async () => {
 			const follow = await api('channels/follow', { channelId: channel.id }, moderator);
 			assert.strictEqual(follow.status, 204);
-			assert.ok(await isMember(moderator.id, owner), '即メンバーになる');
+			assert.ok(await isFollower(moderator.id, owner), '即フォロワーになる');
 			assert.ok(!(await hasPendingRequest(moderator.id)), '承認待ちに入らない');
 		});
 
 		test('承認権限のないユーザーは承認待ちになる', async () => {
 			const follow = await api('channels/follow', { channelId: channel.id }, stranger);
 			assert.strictEqual(follow.status, 204);
-			assert.ok(!(await isMember(stranger.id, owner)), 'メンバーにならない');
+			assert.ok(!(await isFollower(stranger.id, owner)), 'フォロワーにならない');
 			assert.ok(await hasPendingRequest(stranger.id), '承認待ちに入る');
 		});
 
-		test('承認制でないチャンネルでは権限の有無に関わらず即メンバーになる', async () => {
+		test('承認制でないチャンネルでは権限の有無に関わらず即フォロワーになる', async () => {
 			const unlocked = await api('channels/create', { name: 'unlocked-privilege-channel', username: randomString() }, owner);
 			assert.strictEqual(unlocked.status, 200);
 			assert.strictEqual(unlocked.body.isLocked, false);
@@ -593,9 +593,9 @@ describe('Channel', () => {
 			const follow = await api('channels/follow', { channelId: unlocked.body.id }, stranger);
 			assert.strictEqual(follow.status, 204);
 
-			const members = await api('users/followers', { userId: unlocked.body.actorId! }, owner);
-			assert.strictEqual(members.status, 200);
-			assert.ok(members.body.some((f) => f.follower?.id === stranger.id), '即メンバーになる');
+			const followers = await api('users/followers', { userId: unlocked.body.actorId! }, owner);
+			assert.strictEqual(followers.status, 200);
+			assert.ok(followers.body.some((f) => f.follower?.id === stranger.id), '即フォロワーになる');
 		});
 	});
 });

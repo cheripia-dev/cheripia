@@ -32,9 +32,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<MkRemoteCaution v-if="remoteUrl != null" :href="remoteUrl"/>
 
 	<section class="_gaps">
-		<div :class="$style.sectionTitle"><i class="ti ti-users ti-fw"></i><span>{{ i18n.ts.members }}</span></div>
-		<!-- actorId が無い旧チャンネルはメンバーが存在しないのと同じなので API を呼ばず空を表示する -->
-		<MkPagination v-if="channel.actorId" :paginator="membersPaginator">
+		<div :class="$style.sectionTitle"><i class="ti ti-users ti-fw"></i><span>{{ i18n.ts.followers }}</span></div>
+		<!-- actorId が無い旧チャンネルはフォロワーが存在しないのと同じなので API を呼ばず空を表示する -->
+		<MkPagination v-if="channel.actorId" :paginator="followersPaginator">
 			<template #empty><MkResult type="empty" :text="i18n.ts._channel.noFollowers"/></template>
 			<template #default="{ items }">
 				<div class="_gaps">
@@ -81,7 +81,7 @@ const canManage = computed(() => {
 	return $i.id === props.channel.userId || iAmModerator;
 });
 
-// リモートチャンネルのメンバー情報は不完全なため、リモートインスタンス上のチャンネルアクターのプロフィールページへのリンクを出す
+// リモートチャンネルのフォロワー情報は不完全なため、リモートインスタンス上のチャンネルアクターのプロフィールページへのリンクを出す
 // 取得に失敗した場合は補助機能なのでリンクを出さないままにする (リトライしない)
 const remoteUrl = ref<string | null>(null);
 
@@ -95,12 +95,12 @@ watch([() => props.channel.host, () => props.channel.actorId], async ([host, act
 	remoteUrl.value = actor?.url ?? actor?.uri ?? null;
 }, { immediate: true });
 
-const requestsPaginator = markRaw(new Paginator('channels/members/requests', {
+const requestsPaginator = markRaw(new Paginator('channels/followers/requests', {
 	limit: 10,
 	computedParams: computed(() => ({ channelId: props.channel.id })),
 }));
 
-const membersPaginator = markRaw(new Paginator('users/followers', {
+const followersPaginator = markRaw(new Paginator('users/followers', {
 	limit: 20,
 	computedParams: computed(() => ({ userId: props.channel.actorId! })),
 }));
@@ -108,13 +108,13 @@ const membersPaginator = markRaw(new Paginator('users/followers', {
 async function reloadAll(): Promise<void> {
 	await Promise.all([
 		requestsPaginator.reload(),
-		// actorId が無いチャンネルはメンバー一覧を持たないため、失敗リクエストを飛ばさないようガードする
-		props.channel.actorId ? membersPaginator.reload() : Promise.resolve(),
+		// actorId が無いチャンネルはフォロワー一覧を持たないため、失敗リクエストを飛ばさないようガードする
+		props.channel.actorId ? followersPaginator.reload() : Promise.resolve(),
 	]);
 }
 
 async function accept(user: Misskey.entities.UserLite): Promise<void> {
-	await os.apiWithDialog('channels/members/accept', { channelId: props.channel.id, userId: user.id });
+	await os.apiWithDialog('channels/followers/accept', { channelId: props.channel.id, userId: user.id });
 	await reloadAll();
 }
 
@@ -126,7 +126,7 @@ async function reject(user: Misskey.entities.UserLite): Promise<void> {
 
 	if (canceled) return;
 
-	await os.apiWithDialog('channels/members/reject', { channelId: props.channel.id, userId: user.id });
+	await os.apiWithDialog('channels/followers/reject', { channelId: props.channel.id, userId: user.id });
 	await reloadAll();
 }
 
@@ -138,7 +138,7 @@ async function remove(user: Misskey.entities.UserLite): Promise<void> {
 
 	if (canceled) return;
 
-	await os.apiWithDialog('channels/members/remove', { channelId: props.channel.id, userId: user.id });
+	await os.apiWithDialog('channels/followers/remove', { channelId: props.channel.id, userId: user.id });
 	await reloadAll();
 }
 </script>

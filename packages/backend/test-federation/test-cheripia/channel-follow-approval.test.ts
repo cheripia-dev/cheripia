@@ -38,9 +38,9 @@ describe('Channel follow approval', () => {
 	const showActorRelation = (viewer: LoginUser, actorId: string): Promise<Misskey.entities.UserDetailedNotMe> =>
 		viewer.client.request('users/show', { userId: actorId });
 
-	/** channels/members/requests の承認待ちにいるフォロワー id 一覧 */
+	/** channels/followers/requests の承認待ちにいるフォロワー id 一覧 */
 	const listRequestFollowerIds = async (owner: LoginUser, channelId: string): Promise<string[]> => {
-		const requests = await owner.client.request('channels/members/requests', { channelId });
+		const requests = await owner.client.request('channels/followers/requests', { channelId });
 		return requests.map(request => request.follower.id);
 	};
 
@@ -89,7 +89,7 @@ describe('Channel follow approval', () => {
 		});
 
 		test('承認すると Accept が配送されリモートでフォローが成立する', async () => {
-			await alice.client.request('channels/members/accept', { channelId: lockedCh.id, userId: bobInA.id });
+			await alice.client.request('channels/followers/accept', { channelId: lockedCh.id, userId: bobInA.id });
 
 			await vi.waitFor(async () => {
 				const relation = await showActorRelation(bob, lockedChActorInB.id);
@@ -104,7 +104,7 @@ describe('Channel follow approval', () => {
 
 		test('リモートチャンネルのフォローリクエスト管理エンドポイントは ACCESS_DENIED になる', async () => {
 			await rejects(
-				() => bob.client.request('channels/members/requests', { channelId: lockedChInB.id }),
+				() => bob.client.request('channels/followers/requests', { channelId: lockedChInB.id }),
 				(err: any) => {
 					strictEqual(err.code, 'ACCESS_DENIED');
 					return true;
@@ -129,7 +129,7 @@ describe('Channel follow approval', () => {
 			const before = await showActorRelation(dave, daveActorInB.id);
 			strictEqual(before.hasPendingFollowRequestFromYou, true, '拒否前はB側に承認待ちがある');
 
-			await alice.client.request('channels/members/reject', { channelId: lockedCh.id, userId: daveInA.id });
+			await alice.client.request('channels/followers/reject', { channelId: lockedCh.id, userId: daveInA.id });
 
 			// Reject activity が B に届いて承認待ちが消える
 			await vi.waitFor(async () => {
@@ -189,7 +189,7 @@ describe('Channel follow approval', () => {
 			}, WAIT_FOR_FEDERATION);
 
 			// 後続 describe に承認待ちを残さないため承認する
-			await alice.client.request('channels/members/accept', { channelId: ch.id, userId: daveInA.id });
+			await alice.client.request('channels/followers/accept', { channelId: ch.id, userId: daveInA.id });
 			await vi.waitFor(async () => {
 				const relation = await showActorRelation(dave, chActorInB.id);
 				strictEqual(relation.isFollowing, true, 'Accept が返ってリモートでフォロー成立');
@@ -269,7 +269,7 @@ describe('Channel follow approval', () => {
 		});
 
 		test('リモート側で承認されるとローカルでフォローが成立する', async () => {
-			await carol.client.request('channels/members/accept', { channelId: carolLockedCh.id, userId: aliceInC.id });
+			await carol.client.request('channels/followers/accept', { channelId: carolLockedCh.id, userId: aliceInC.id });
 
 			await vi.waitFor(async () => {
 				const relation = await showActorRelation(alice, carolActorInA.id);
