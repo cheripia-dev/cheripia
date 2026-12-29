@@ -16,7 +16,7 @@ import type { NotePiningService } from '@/core/NotePiningService.js';
 import type { GlobalEventService } from '@/core/GlobalEventService.js';
 import type { HashtagService } from '@/core/HashtagService.js';
 import type { DriveFileEntityService } from '@/core/entities/DriveFileEntityService.js';
-import type { UserFollowingService } from '@/core/UserFollowingService.js';
+import type { QueueService } from '@/core/QueueService.js';
 import type { AccountUpdateService } from '@/core/AccountUpdateService.js';
 
 describe('channels/update pinned notes', () => {
@@ -51,7 +51,7 @@ describe('channels/update pinned notes', () => {
 			mock<GlobalEventService>(),
 			mock<HashtagService>(),
 			mock<DriveFileEntityService>(),
-			mock<UserFollowingService>(),
+			mock<QueueService>(),
 			mock<AccountUpdateService>(),
 			roles,
 		);

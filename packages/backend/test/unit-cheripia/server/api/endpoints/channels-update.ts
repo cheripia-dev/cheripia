@@ -30,8 +30,8 @@ import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { HashtagService } from '@/core/HashtagService.js';
 import { IdService } from '@/core/IdService.js';
 import { NotePiningService } from '@/core/NotePiningService.js';
+import { QueueService } from '@/core/QueueService.js';
 import { RoleService } from '@/core/RoleService.js';
-import { UserFollowingService } from '@/core/UserFollowingService.js';
 import { secureRndstr } from '@/misc/secure-rndstr.js';
 import ChannelsUpdateEndpoint from '@/server/api/endpoints/channels/update.js';
 import type { TestingModule } from '@nestjs/testing';
@@ -66,8 +66,8 @@ describe('channels/update', () => {
 		addPinned: vi.fn(),
 		removePinned: vi.fn(),
 	};
-	const userFollowingService = {
-		acceptAllFollowRequests: vi.fn(),
+	const queueService = {
+		enqueueAcceptAllFollowRequests: vi.fn(),
 	};
 	const accountUpdateService = {
 		publishToFollowers: vi.fn(),
@@ -179,7 +179,7 @@ describe('channels/update', () => {
 			.overrideProvider(GlobalEventService).useValue(globalEventService as unknown as GlobalEventService)
 			.overrideProvider(HashtagService).useValue(hashtagService as unknown as HashtagService)
 			.overrideProvider(NotePiningService).useValue(notePiningService as unknown as NotePiningService)
-			.overrideProvider(UserFollowingService).useValue(userFollowingService as unknown as UserFollowingService)
+			.overrideProvider(QueueService).useValue(queueService as unknown as QueueService)
 			.overrideProvider(AccountUpdateService).useValue(accountUpdateService as unknown as AccountUpdateService)
 			.overrideProvider(RoleService).useValue(roleService as unknown as RoleService)
 			.compile();
@@ -212,7 +212,7 @@ describe('channels/update', () => {
 		hashtagService.updateUsertags.mockImplementation(() => {});
 		notePiningService.addPinned.mockResolvedValue(undefined);
 		notePiningService.removePinned.mockResolvedValue(undefined);
-		userFollowingService.acceptAllFollowRequests.mockResolvedValue(undefined);
+		queueService.enqueueAcceptAllFollowRequests.mockResolvedValue(undefined);
 		accountUpdateService.publishToFollowers.mockImplementation(() => {});
 
 		me = await createUser() as MiLocalUser;
@@ -386,27 +386,25 @@ describe('channels/update', () => {
 
 			const savedActor = await reloadActor();
 			expect(savedActor.isLocked).toBe(true);
-			expect(userFollowingService.acceptAllFollowRequests).not.toHaveBeenCalled();
+			expect(queueService.enqueueAcceptAllFollowRequests).not.toHaveBeenCalled();
 			expect(accountUpdateService.publishToFollowers).toHaveBeenCalledWith(actor.id);
 		});
 
-		test('unlocks the channel account and accepts pending requests', async () => {
+		test('unlocks the channel account and queues bulk acceptance of pending requests', async () => {
 			await usersRepository.update({ id: actor.id }, { isLocked: true });
 
 			await exec({ isLocked: false });
 
 			const savedActor = await reloadActor();
 			expect(savedActor.isLocked).toBe(false);
-			expect(userFollowingService.acceptAllFollowRequests).toHaveBeenCalledWith(
-				expect.objectContaining({ id: actor.id, isLocked: true }),
-			);
+			expect(queueService.enqueueAcceptAllFollowRequests).toHaveBeenCalledWith(actor.id);
 			expect(accountUpdateService.publishToFollowers).toHaveBeenCalledWith(actor.id);
 		});
 
 		test('does nothing extra when the lock state does not change', async () => {
 			await exec({ isLocked: false });
 
-			expect(userFollowingService.acceptAllFollowRequests).not.toHaveBeenCalled();
+			expect(queueService.enqueueAcceptAllFollowRequests).not.toHaveBeenCalled();
 			expect(accountUpdateService.publishToFollowers).not.toHaveBeenCalled();
 
 			const savedActor = await reloadActor();

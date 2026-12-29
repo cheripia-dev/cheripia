@@ -129,6 +129,11 @@ export type ArchiveAnnouncementJobData = {
 	autoArchiveAt: number;
 };
 
+export type AcceptAllFollowRequestsJobData = {
+	/** 保留中のフォローリクエストを一括承認すべきユーザーまたはチャンネルアカウントのID */
+	userId: MiUser['id'];
+};
+
 export type SystemWebhookDeliverJobData<T extends SystemWebhookEventType = SystemWebhookEventType> = {
 	type: T;
 	content: SystemWebhookPayload<T>;

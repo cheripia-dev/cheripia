@@ -16,12 +16,11 @@ import { MAX_CHANNEL_PINNED_NOTES } from '@/const.js';
 import { NotePiningService } from '@/core/NotePiningService.js';
 import { extractCustomEmojisFromMfm } from '@/misc/extract-custom-emojis-from-mfm.js';
 import { extractHashtags } from '@/misc/extract-hashtags.js';
-import type { MiLocalUser } from '@/models/User.js';
 import { normalizeTag } from '@/misc/normalize-tag.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { HashtagService } from '@/core/HashtagService.js';
 import { DriveFileEntityService } from '@/core/entities/DriveFileEntityService.js';
-import { UserFollowingService } from '@/core/UserFollowingService.js';
+import { QueueService } from '@/core/QueueService.js';
 import { AccountUpdateService } from '@/core/AccountUpdateService.js';
 import { ApiError } from '../../error.js';
 
@@ -136,7 +135,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private globalEventService: GlobalEventService,
 		private hashtagService: HashtagService,
 		private driveFileEntityService: DriveFileEntityService,
-		private userFollowingService: UserFollowingService,
+		private queueService: QueueService,
 		private accountUpdateService: AccountUpdateService,
 
 		private roleService: RoleService,
@@ -327,9 +326,9 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			}
 			if (channel.actorId) {
 				if (typeof ps.isLocked === 'boolean' && account != null && account.isLocked !== ps.isLocked) {
-					// 承認制を解除したときは保留中のフォローリクエストをまとめて承認する
+					// 承認要件が解除された際、保留中のリクエストが多い場合にリクエストのタイムアウトを防ぐため、保留中のフォローリクエストの承認をキュー経由で非同期に受け付ける
 					if (!ps.isLocked) {
-						await this.userFollowingService.acceptAllFollowRequests(account as MiLocalUser);
+						this.queueService.enqueueAcceptAllFollowRequests(account.id);
 					}
 					// リモートに manuallyApprovesFollowers の変更を伝える
 					this.accountUpdateService.publishToFollowers(channel.actorId);

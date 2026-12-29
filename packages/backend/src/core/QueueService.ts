@@ -11,6 +11,7 @@ import type { MiDriveFile } from '@/models/DriveFile.js';
 import type { MiAnnouncement } from '@/models/Announcement.js';
 import type { MiAbuseUserReport } from '@/models/AbuseUserReport.js';
 import type { MiWebhook, WebhookEventTypes } from '@/models/Webhook.js';
+import type { MiUser } from '@/models/User.js';
 import type { MiSystemWebhook, SystemWebhookEventType } from '@/models/SystemWebhook.js';
 import type { Config } from '@/config.js';
 import { DI } from '@/di-symbols.js';
@@ -23,6 +24,7 @@ import { type UserWebhookPayload } from './UserWebhookService.js';
 import type {
 	DbJobData,
 	ArchiveAnnouncementJobData,
+	AcceptAllFollowRequestsJobData,
 	DeliverJobData,
 	RelationshipJobData,
 	SystemWebhookDeliverJobData,
@@ -331,6 +333,37 @@ export class QueueService implements OnModuleInit {
 	@bindThis
 	public async clearAnnouncementArchive(announcementId: MiAnnouncement['id'], autoArchiveAt: Date): Promise<void> {
 		await this.systemQueue.remove(this.announcementArchiveJobId(announcementId, autoArchiveAt));
+	}
+
+	private acceptAllFollowRequestsJobId(userId: MiUser['id']): string {
+		return `acceptAllFollowRequests-${userId}`;
+	}
+
+	@bindThis
+	public async enqueueAcceptAllFollowRequests(userId: MiUser['id']): Promise<void> {
+		const jobId = this.acceptAllFollowRequestsJobId(userId);
+		const existingJob = await this.systemQueue.getJob(jobId);
+		if (existingJob != null) {
+			const state = await existingJob.getState();
+			if (state !== 'completed' && state !== 'failed') return;
+			await this.systemQueue.remove(jobId);
+		}
+
+		const data: AcceptAllFollowRequestsJobData = {
+			userId,
+		};
+
+		await this.systemQueue.add('acceptAllFollowRequests', data, {
+			jobId,
+			removeOnComplete: {
+				age: 3600 * 24 * 7, // keep up to 7 days
+				count: 100,
+			},
+			removeOnFail: {
+				age: 3600 * 24 * 7, // keep up to 7 days
+				count: 100,
+			},
+		});
 	}
 
 	@bindThis
