@@ -77,12 +77,12 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			if (channel == null) {
 				throw new ApiError(meta.errors.noSuchChannel);
 			}
+			if (channel.host !== null) {
+				throw new ApiError(meta.errors.accessDenied);
+			}
 
 			const iAmModerator = await this.roleService.isModerator(me);
 			if (channel.userId !== me.id && !iAmModerator) {
-				throw new ApiError(meta.errors.accessDenied);
-			}
-			if (channel.host !== null) {
 				throw new ApiError(meta.errors.accessDenied);
 			}
 
