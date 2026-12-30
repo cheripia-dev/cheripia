@@ -6,17 +6,24 @@
 process.env.NODE_ENV = 'test';
 
 import * as assert from 'assert';
-import { afterAll, beforeAll, beforeEach, describe, test } from 'vitest';
-import { api, castAsError, signup, randomString, uploadFile, uploadUrl, post, origin } from '../utils.js';
+import { afterAll, beforeAll, beforeEach, describe, test, vi } from 'vitest';
+import { api, castAsError, signup, randomString, uploadFile, uploadUrl, post, origin, startJobQueue } from '../utils.js';
+import type { INestApplicationContext } from '@nestjs/common';
 import type * as misskey from 'misskey-js';
 
 describe('Channel', () => {
+	let queue: INestApplicationContext;
 	let root: misskey.entities.SignupResponse;
 	let alice: misskey.entities.SignupResponse;
 
 	beforeAll(async () => {
+		queue = await startJobQueue();
 		root = await signup({ username: 'root' });
 		alice = await signup({ username: 'alice' });
+	}, 60000);
+
+	afterAll(async () => {
+		await queue?.close();
 	});
 
 	describe('Create with canCreateChannel policy', () => {
@@ -506,11 +513,14 @@ describe('Channel', () => {
 			assert.strictEqual(update.status, 200);
 			assert.strictEqual(update.body.isLocked, false);
 
-			const followers = await api('users/followers', { userId: channel.actorId! }, owner);
-			assert.ok(followers.body.some((f) => f.follower?.id === follower3.id), '一括承認される');
+			// 一括承認はジョブキュー経由で非同期に実行されるので完了まで待つ
+			await vi.waitFor(async () => {
+				const followers = await api('users/followers', { userId: channel.actorId! }, owner);
+				assert.ok(followers.body.some((f) => f.follower?.id === follower3.id), '一括承認される');
 
-			const requests = await api('channels/followers/requests', { channelId: channel.id }, owner);
-			assert.strictEqual(requests.body.length, 0, '承認待ちは空になる');
+				const requests = await api('channels/followers/requests', { channelId: channel.id }, owner);
+				assert.strictEqual(requests.body.length, 0, '承認待ちは空になる');
+			}, { timeout: 10_000, interval: 200 });
 		});
 	});
 

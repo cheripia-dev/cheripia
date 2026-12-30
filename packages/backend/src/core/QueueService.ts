@@ -335,13 +335,18 @@ export class QueueService implements OnModuleInit {
 		await this.systemQueue.remove(this.announcementArchiveJobId(announcementId, autoArchiveAt));
 	}
 
-	private acceptAllFollowRequestsJobId(userId: MiUser['id']): string {
-		return `acceptAllFollowRequests-${userId}`;
+	private acceptAllFollowRequestsJobId(userId: MiUser['id'], cursor?: string): string {
+		return cursor == null
+			? `acceptAllFollowRequests-${userId}`
+			: `acceptAllFollowRequests-${userId}-${cursor}`;
 	}
 
 	@bindThis
-	public async enqueueAcceptAllFollowRequests(userId: MiUser['id']): Promise<void> {
-		const jobId = this.acceptAllFollowRequestsJobId(userId);
+	public async enqueueAcceptAllFollowRequests(
+		userId: MiUser['id'],
+		opts?: { cursor?: string; delay?: number },
+	): Promise<void> {
+		const jobId = this.acceptAllFollowRequestsJobId(userId, opts?.cursor);
 		const existingJob = await this.systemQueue.getJob(jobId);
 		if (existingJob != null) {
 			const state = await existingJob.getState();
@@ -351,10 +356,17 @@ export class QueueService implements OnModuleInit {
 
 		const data: AcceptAllFollowRequestsJobData = {
 			userId,
+			...(opts?.cursor != null ? { cursor: opts.cursor } : {}),
 		};
 
 		await this.systemQueue.add('acceptAllFollowRequests', data, {
 			jobId,
+			...(opts?.delay != null ? { delay: opts.delay } : {}),
+			attempts: 3,
+			backoff: {
+				type: 'exponential',
+				delay: 10_000,
+			},
 			removeOnComplete: {
 				age: 3600 * 24 * 7, // keep up to 7 days
 				count: 100,

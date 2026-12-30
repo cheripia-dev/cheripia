@@ -132,6 +132,8 @@ export type ArchiveAnnouncementJobData = {
 export type AcceptAllFollowRequestsJobData = {
 	/** 保留中のフォローリクエストを一括承認すべきユーザーまたはチャンネルアカウントのID */
 	userId: MiUser['id'];
+	/** Cursor (last processed request ID) for processing pending requests across multiple jobs */
+	cursor?: string;
 };
 
 export type SystemWebhookDeliverJobData<T extends SystemWebhookEventType = SystemWebhookEventType> = {

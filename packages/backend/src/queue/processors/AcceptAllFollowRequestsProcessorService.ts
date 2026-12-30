@@ -11,8 +11,12 @@ import type { MiLocalUser } from '@/models/User.js';
 import type Logger from '@/logger.js';
 import { bindThis } from '@/decorators.js';
 import { UserFollowingService } from '@/core/UserFollowingService.js';
+import { QueueService } from '@/core/QueueService.js';
 import type { AcceptAllFollowRequestsJobData } from '../types.js';
 import { QueueLoggerService } from '../QueueLoggerService.js';
+
+const BATCH_SIZE = 10;
+const CONTINUATION_DELAY_MS = 1000;
 
 @Injectable()
 export class AcceptAllFollowRequestsProcessorService {
@@ -23,6 +27,7 @@ export class AcceptAllFollowRequestsProcessorService {
 		private usersRepository: UsersRepository,
 
 		private userFollowingService: UserFollowingService,
+		private queueService: QueueService,
 		private queueLoggerService: QueueLoggerService,
 	) {
 		this.logger = this.queueLoggerService.logger.createSubLogger('accept-all-follow-requests');
@@ -44,7 +49,21 @@ export class AcceptAllFollowRequestsProcessorService {
 			return;
 		}
 
-		await this.userFollowingService.acceptAllFollowRequests(user as MiLocalUser);
+		// 他のシステムキュージョブを長時間ブロックしないよう、1ジョブあたり最大 BATCH_SIZE 件のリクエストを処理し、残りのリクエストは遅延継続ジョブとしてスケジュールしてください。
+		const { nextCursor } = await this.userFollowingService.acceptAllFollowRequests(user as MiLocalUser, {
+			limit: BATCH_SIZE,
+			cursor: job.data.cursor,
+		});
+
+		if (nextCursor != null) {
+			await this.queueService.enqueueAcceptAllFollowRequests(user.id, {
+				cursor: nextCursor,
+				delay: CONTINUATION_DELAY_MS,
+			});
+			this.logger.debug(`Processed a batch of pending follow requests of ${user.id}. Scheduled a continuation job.`);
+			return;
+		}
+
 		this.logger.succ(`Accepted pending follow requests of ${user.id}.`);
 	}
 }

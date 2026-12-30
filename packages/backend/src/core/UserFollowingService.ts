@@ -5,7 +5,7 @@
 
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import { Brackets, In, IsNull } from 'typeorm';
+import { Brackets, In, IsNull, MoreThan } from 'typeorm';
 import type { MiLocalUser, MiPartialLocalUser, MiPartialRemoteUser, MiRemoteUser, MiUser } from '@/models/User.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
 import { QueueService } from '@/core/QueueService.js';
@@ -682,14 +682,20 @@ export class UserFollowingService implements OnModuleInit {
 	@bindThis
 	public async acceptAllFollowRequests(
 		user: Pick<MiLocalUser, 'id' | 'host' | 'uri' | 'inbox' | 'sharedInbox'>,
-	): Promise<void> {
+		opts?: { limit?: number; cursor?: string },
+	): Promise<{ nextCursor: string | null }> {
 		const requests = await this.followRequestsRepository.find({
-			select: { followerId: true, follower: true },
-			where: { followeeId: user.id },
+			select: { id: true, followerId: true, follower: true },
+			where: {
+				followeeId: user.id,
+				...(opts?.cursor != null ? { id: MoreThan(opts.cursor) } : {}),
+			},
+			order: { id: 'ASC' },
+			take: opts?.limit,
 			relations: { follower: true },
 		});
 		if (requests.length === 0) {
-			return;
+			return { nextCursor: null };
 		}
 
 		// フォローを受ける側がリクエストを送ってきた側を既にフォローしているか確認するため、下記を取得する
@@ -731,6 +737,11 @@ export class UserFollowingService implements OnModuleInit {
 				}
 			}
 		}
+
+		// limit が指定されている場合、1回の呼び出しで処理されるのはその数だけの保留中のリクエストです。ページが一杯だった場合は、残りのリクエストを継続ジョブで処理できるよう、最後のリクエストIDが nextCursor として返されます。
+		return {
+			nextCursor: opts?.limit != null && requests.length >= opts.limit ? requests[requests.length - 1].id : null,
+		};
 	}
 
 	/**

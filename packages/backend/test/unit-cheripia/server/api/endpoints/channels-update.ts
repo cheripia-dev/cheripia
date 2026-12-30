@@ -401,6 +401,17 @@ describe('channels/update', () => {
 			expect(accountUpdateService.publishToFollowers).toHaveBeenCalledWith(actor.id);
 		});
 
+		test('rejects when enqueueing the bulk accept job fails', async () => {
+			await usersRepository.update({ id: actor.id }, { isLocked: true });
+			queueService.enqueueAcceptAllFollowRequests.mockRejectedValueOnce(new Error('enqueue failed'));
+
+			await expect(exec({ isLocked: false })).rejects.toThrow('enqueue failed');
+
+			const savedActor = await reloadActor();
+			expect(savedActor.isLocked).toBe(false);
+			expect(accountUpdateService.publishToFollowers).not.toHaveBeenCalled();
+		});
+
 		test('does nothing extra when the lock state does not change', async () => {
 			await exec({ isLocked: false });
 

@@ -13,6 +13,7 @@ import { GlobalModule } from '@/GlobalModule.js';
 import { DI } from '@/di-symbols.js';
 import type { MiUser, UserProfilesRepository, UsersRepository } from '@/models/_.js';
 import { IdService } from '@/core/IdService.js';
+import { QueueService } from '@/core/QueueService.js';
 import { UserFollowingService } from '@/core/UserFollowingService.js';
 import { AcceptAllFollowRequestsProcessorService } from '@/queue/processors/AcceptAllFollowRequestsProcessorService.js';
 import { QueueLoggerService } from '@/queue/QueueLoggerService.js';
@@ -27,6 +28,7 @@ describe('AcceptAllFollowRequestsProcessorService', () => {
 	let userProfilesRepository: UserProfilesRepository;
 	let idService: IdService;
 	let userFollowingService: Mocked<UserFollowingService>;
+	let queueService: Mocked<QueueService>;
 
 	// --------------------------------------------------------------------------------------
 
@@ -48,8 +50,8 @@ describe('AcceptAllFollowRequestsProcessorService', () => {
 		return user;
 	}
 
-	function createJob(userId: MiUser['id']): Bull.Job<AcceptAllFollowRequestsJobData> {
-		return { data: { userId } } as Bull.Job<AcceptAllFollowRequestsJobData>;
+	function createJob(userId: MiUser['id'], cursor?: string): Bull.Job<AcceptAllFollowRequestsJobData> {
+		return { data: { userId, cursor } } as Bull.Job<AcceptAllFollowRequestsJobData>;
 	}
 
 	// --------------------------------------------------------------------------------------
@@ -65,6 +67,9 @@ describe('AcceptAllFollowRequestsProcessorService', () => {
 					IdService,
 					{
 						provide: UserFollowingService, useFactory: () => ({ acceptAllFollowRequests: vi.fn() }),
+					},
+					{
+						provide: QueueService, useFactory: () => ({ enqueueAcceptAllFollowRequests: vi.fn() }),
 					},
 					{
 						provide: QueueLoggerService, useFactory: () => ({
@@ -88,6 +93,7 @@ describe('AcceptAllFollowRequestsProcessorService', () => {
 		service = app.get(AcceptAllFollowRequestsProcessorService);
 		idService = app.get(IdService);
 		userFollowingService = app.get(UserFollowingService) as Mocked<UserFollowingService>;
+		queueService = app.get(QueueService) as Mocked<QueueService>;
 
 		app.enableShutdownHooks();
 	}, 60000);
@@ -98,7 +104,9 @@ describe('AcceptAllFollowRequestsProcessorService', () => {
 
 	beforeEach(() => {
 		userFollowingService.acceptAllFollowRequests.mockReset();
-		userFollowingService.acceptAllFollowRequests.mockResolvedValue(undefined);
+		userFollowingService.acceptAllFollowRequests.mockResolvedValue({ nextCursor: null });
+		queueService.enqueueAcceptAllFollowRequests.mockReset();
+		queueService.enqueueAcceptAllFollowRequests.mockResolvedValue(undefined);
 	});
 
 	// --------------------------------------------------------------------------------------
@@ -111,6 +119,31 @@ describe('AcceptAllFollowRequestsProcessorService', () => {
 		expect(userFollowingService.acceptAllFollowRequests).toHaveBeenCalledTimes(1);
 		expect(userFollowingService.acceptAllFollowRequests).toHaveBeenCalledWith(
 			expect.objectContaining({ id: user.id }),
+			{ limit: 10, cursor: undefined },
+		);
+		expect(queueService.enqueueAcceptAllFollowRequests).not.toHaveBeenCalled();
+	});
+
+	test('schedules a delayed continuation job when there may be more pending requests', async () => {
+		const user = await createUser({ isLocked: false });
+		userFollowingService.acceptAllFollowRequests.mockResolvedValue({ nextCursor: 'request10' });
+
+		await service.process(createJob(user.id));
+
+		expect(queueService.enqueueAcceptAllFollowRequests).toHaveBeenCalledExactlyOnceWith(user.id, {
+			cursor: 'request10',
+			delay: 1000,
+		});
+	});
+
+	test('resumes from the cursor stored in the job data', async () => {
+		const user = await createUser({ isLocked: false });
+
+		await service.process(createJob(user.id, 'request10'));
+
+		expect(userFollowingService.acceptAllFollowRequests).toHaveBeenCalledWith(
+			expect.objectContaining({ id: user.id }),
+			{ limit: 10, cursor: 'request10' },
 		);
 	});
 

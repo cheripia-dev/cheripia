@@ -328,7 +328,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				if (typeof ps.isLocked === 'boolean' && account != null && account.isLocked !== ps.isLocked) {
 					// 承認要件が解除された際、保留中のリクエストが多い場合にリクエストのタイムアウトを防ぐため、保留中のフォローリクエストの承認をキュー経由で非同期に受け付ける
 					if (!ps.isLocked) {
-						this.queueService.enqueueAcceptAllFollowRequests(account.id);
+						await this.queueService.enqueueAcceptAllFollowRequests(account.id);
 					}
 					// リモートに manuallyApprovesFollowers の変更を伝える
 					this.accountUpdateService.publishToFollowers(channel.actorId);
