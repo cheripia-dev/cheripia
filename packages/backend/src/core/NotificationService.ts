@@ -244,28 +244,6 @@ export class NotificationService implements OnApplicationShutdown {
 	}
 
 	@bindThis
-	public async deleteUserGroupInvitation(userId: MiUser['id'], invitationId: string) {
-		const streamKey = `notificationTimeline:${userId}`;
-		const entries = await this.redisClient.xrange(streamKey, '-', '+');
-
-		for (const [entryId, fields] of entries) {
-			const dataIndex = fields.indexOf('data');
-			if (dataIndex !== -1) {
-				try {
-					const data = JSON.parse(fields[dataIndex + 1]);
-
-					if (data.userGroupInvitationId === invitationId) {
-						await this.redisClient.xdel(streamKey, entryId);
-						break;
-					}
-				} catch (e) {
-					console.error('(UserGroupInvitationNotification) JSON Parsing Error:', e);
-				}
-			} else console.log('(UserGroupInvitationNotification) Data field not found in fields:', fields);
-		}
-	}
-
-	@bindThis
 	public async deleteNotification(userId: MiUser['id'], notificationId: MiNotification['id']) : Promise<MiNotification['id'] | void> {
 		const id = await this.getRedisNotificationId(userId, notificationId);
 		if (id) {
@@ -290,24 +268,6 @@ export class NotificationService implements OnApplicationShutdown {
 			if (notification.id === notificationId) {
 				if (notification.type === 'login') throw new IdentifiableError('32f27781-daf0-4b7b-8b23-ca6d4616952d', 'is login');
 				return res[i][0];
-			}
-		}
-		return null;
-	}
-
-	@bindThis
-	async getRedisInvitedNotificationId(userId: MiUser['id'], invitationId: string) {
-		//取れるだけ取るのはやりすぎかも
-		const res = await this.redisClient.xrange(
-			`notificationTimeline:${userId}`,
-			'-',
-			'+',
-			'COUNT', this.config.perUserNotificationsMaxCount.toString(),
-		);
-		for (let i = 0; i < res.length; i++) {
-			const notification = JSON.parse(res[i][1].toString().replace('data,', ''));
-			if (notification.type === 'groupInvited' && notification.userGroupInvitationId === invitationId) {
-				return	[res[i][0], notification.id];
 			}
 		}
 		return null;
@@ -342,6 +302,8 @@ export class NotificationService implements OnApplicationShutdown {
 			excludeTypes?: (MiNotification['type'] | string)[],
 		},
 	): Promise<MiNotification[]> {
+		if (includeTypes && includeTypes.length === 0) return [];
+
 		let sinceTime = sinceId ? this.toXListId(sinceId) : null;
 		let untilTime = untilId ? this.toXListId(untilId) : null;
 
@@ -369,6 +331,9 @@ export class NotificationService implements OnApplicationShutdown {
 			}
 
 			notifications = notificationsRes.map(x => JSON.parse(x[1][1])) as MiNotification[];
+
+			// cheripia: 廃止された通知タイプ（Redisに残っている旧データを含む）は除外する
+			notifications = notifications.filter(notification => !(obsoleteNotificationTypes as readonly string[]).includes(notification.type));
 
 			if (includeTypes && includeTypes.length > 0) {
 				notifications = notifications.filter(notification => includeTypes.includes(notification.type));
