@@ -199,7 +199,7 @@ export class UserFollowingService implements OnModuleInit {
 			// cheripia: ローカルのチャンネルをフォローする時
 			if (followee.channelId !== null && followee.host === null) {
 				//インスタンスのモデレーターは自動承認
-				autoAccept = await this.roleService.isModerator(follower);
+				autoAccept = this.userEntityService.isLocalUser(follower) ? await this.roleService.isModerator(follower) : false;
 				if (!autoAccept) {
 					//チャンネルの管理者も自動承認
 					followee.channel ??= await this.channelsRepository.findOneBy({ id: followee.channelId });

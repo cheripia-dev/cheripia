@@ -304,7 +304,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				};
 				if (Object.keys(updates).length > 0 || Object.keys(channelUpdates).length > 0) {
 					await this.db.transaction(async transactionalEntityManager => {
-						if (Object.keys(updates).length > 0) {
+						if (Object.keys(updates).length > 0 && channel.actorId != null) {
 							await transactionalEntityManager.update(MiUser, channel.actorId, updates);
 						}
 						if (Object.keys(channelUpdates).length > 0) {
