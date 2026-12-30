@@ -12,6 +12,7 @@ import type Logger from '@/logger.js';
 import { bindThis } from '@/decorators.js';
 import { UserFollowingService } from '@/core/UserFollowingService.js';
 import { QueueService } from '@/core/QueueService.js';
+import { AccountUpdateService } from '@/core/AccountUpdateService.js';
 import type { AcceptAllFollowRequestsJobData } from '../types.js';
 import { QueueLoggerService } from '../QueueLoggerService.js';
 
@@ -28,6 +29,7 @@ export class AcceptAllFollowRequestsProcessorService {
 
 		private userFollowingService: UserFollowingService,
 		private queueService: QueueService,
+		private accountUpdateService: AccountUpdateService,
 		private queueLoggerService: QueueLoggerService,
 	) {
 		this.logger = this.queueLoggerService.logger.createSubLogger('accept-all-follow-requests');
@@ -64,6 +66,8 @@ export class AcceptAllFollowRequestsProcessorService {
 			return;
 		}
 
+		// 新たに承認したフォロワーを含むフォロワーへ、承認制解除後の manuallyApprovesFollowers を伝える
+		await this.accountUpdateService.publishToFollowers(user.id);
 		this.logger.succ(`Accepted pending follow requests of ${user.id}.`);
 	}
 }

@@ -398,7 +398,8 @@ describe('channels/update', () => {
 			const savedActor = await reloadActor();
 			expect(savedActor.isLocked).toBe(false);
 			expect(queueService.enqueueAcceptAllFollowRequests).toHaveBeenCalledWith(actor.id);
-			expect(accountUpdateService.publishToFollowers).toHaveBeenCalledWith(actor.id);
+			// 承認制解除の Update は一括承認の完了後にジョブから配送される
+			expect(accountUpdateService.publishToFollowers).not.toHaveBeenCalled();
 		});
 
 		test('rejects when enqueueing the bulk accept job fails', async () => {

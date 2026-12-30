@@ -15,6 +15,7 @@ import type { MiUser, UserProfilesRepository, UsersRepository } from '@/models/_
 import { IdService } from '@/core/IdService.js';
 import { QueueService } from '@/core/QueueService.js';
 import { UserFollowingService } from '@/core/UserFollowingService.js';
+import { AccountUpdateService } from '@/core/AccountUpdateService.js';
 import { AcceptAllFollowRequestsProcessorService } from '@/queue/processors/AcceptAllFollowRequestsProcessorService.js';
 import { QueueLoggerService } from '@/queue/QueueLoggerService.js';
 import type { AcceptAllFollowRequestsJobData } from '@/queue/types.js';
@@ -29,6 +30,7 @@ describe('AcceptAllFollowRequestsProcessorService', () => {
 	let idService: IdService;
 	let userFollowingService: Mocked<UserFollowingService>;
 	let queueService: Mocked<QueueService>;
+	let accountUpdateService: Mocked<AccountUpdateService>;
 
 	// --------------------------------------------------------------------------------------
 
@@ -72,6 +74,9 @@ describe('AcceptAllFollowRequestsProcessorService', () => {
 						provide: QueueService, useFactory: () => ({ enqueueAcceptAllFollowRequests: vi.fn() }),
 					},
 					{
+						provide: AccountUpdateService, useFactory: () => ({ publishToFollowers: vi.fn() }),
+					},
+					{
 						provide: QueueLoggerService, useFactory: () => ({
 							logger: ({
 								createSubLogger: () => ({
@@ -94,6 +99,7 @@ describe('AcceptAllFollowRequestsProcessorService', () => {
 		idService = app.get(IdService);
 		userFollowingService = app.get(UserFollowingService) as Mocked<UserFollowingService>;
 		queueService = app.get(QueueService) as Mocked<QueueService>;
+		accountUpdateService = app.get(AccountUpdateService) as Mocked<AccountUpdateService>;
 
 		app.enableShutdownHooks();
 	}, 60000);
@@ -107,6 +113,8 @@ describe('AcceptAllFollowRequestsProcessorService', () => {
 		userFollowingService.acceptAllFollowRequests.mockResolvedValue({ nextCursor: null });
 		queueService.enqueueAcceptAllFollowRequests.mockReset();
 		queueService.enqueueAcceptAllFollowRequests.mockResolvedValue(undefined);
+		accountUpdateService.publishToFollowers.mockReset();
+		accountUpdateService.publishToFollowers.mockResolvedValue(undefined);
 	});
 
 	// --------------------------------------------------------------------------------------
@@ -122,6 +130,7 @@ describe('AcceptAllFollowRequestsProcessorService', () => {
 			{ limit: 10, cursor: undefined },
 		);
 		expect(queueService.enqueueAcceptAllFollowRequests).not.toHaveBeenCalled();
+		expect(accountUpdateService.publishToFollowers).toHaveBeenCalledExactlyOnceWith(user.id);
 	});
 
 	test('schedules a delayed continuation job when there may be more pending requests', async () => {
@@ -134,6 +143,7 @@ describe('AcceptAllFollowRequestsProcessorService', () => {
 			cursor: 'request10',
 			delay: 1000,
 		});
+		expect(accountUpdateService.publishToFollowers).not.toHaveBeenCalled();
 	});
 
 	test('resumes from the cursor stored in the job data', async () => {
@@ -153,12 +163,14 @@ describe('AcceptAllFollowRequestsProcessorService', () => {
 		await service.process(createJob(user.id));
 
 		expect(userFollowingService.acceptAllFollowRequests).not.toHaveBeenCalled();
+		expect(accountUpdateService.publishToFollowers).not.toHaveBeenCalled();
 	});
 
 	test('skips when the account was deleted before the job runs', async () => {
 		await service.process(createJob(idService.gen()));
 
 		expect(userFollowingService.acceptAllFollowRequests).not.toHaveBeenCalled();
+		expect(accountUpdateService.publishToFollowers).not.toHaveBeenCalled();
 	});
 
 	test('skips for remote accounts', async () => {
@@ -171,5 +183,6 @@ describe('AcceptAllFollowRequestsProcessorService', () => {
 		await service.process(createJob(user.id));
 
 		expect(userFollowingService.acceptAllFollowRequests).not.toHaveBeenCalled();
+		expect(accountUpdateService.publishToFollowers).not.toHaveBeenCalled();
 	});
 });
