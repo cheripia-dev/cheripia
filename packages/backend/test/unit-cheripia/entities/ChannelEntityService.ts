@@ -198,6 +198,21 @@ describe('ChannelEntityService', () => {
 		});
 	});
 
+	describe('isLocked', () => {
+		test('actorのisLockedをそのまま返す', async () => {
+			const service = createService();
+			const actor = actorUser({ isLocked: true });
+			const packed = await service.pack(channel({ bannerId: null, actorId: actor.id }), null, false, { actors: new Map([[actor.id, actor]]) });
+			assert.strictEqual(packed.isLocked, true);
+		});
+
+		test('actorが無ければfalseを返す', async () => {
+			const service = createService();
+			const packed = await service.pack(channel({ bannerId: null, actorId: null }), null);
+			assert.strictEqual(packed.isLocked, false);
+		});
+	});
+
 	describe('reuploadFileAsChannelAccount', () => {
 		test('他ユーザー所有のファイルは originalDriveFile を渡してチャンネルアカウント所有で再アップロードする', async () => {
 			const copied = bannerFile({ id: 'copied', userId: 'actorId', url: 'https://example.com/files/copied' });

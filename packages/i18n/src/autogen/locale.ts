@@ -10752,6 +10752,22 @@ export interface Locale extends ILocale {
          * 名前のみ
          */
         "nameOnly": string;
+        /**
+         * 承認待ちのフォロワー
+         */
+        "pendingFollowers": string;
+        /**
+         * フォロワーから削除
+         */
+        "removeFollower": string;
+        /**
+         * フォロワーから{name}を削除しますか？
+         */
+        "removeFollowerConfirm": ParameterizedString<"name">;
+        /**
+         * フォロワーはいません
+         */
+        "noFollowers": string;
     };
     "_menuDisplay": {
         /**

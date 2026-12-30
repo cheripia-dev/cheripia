@@ -5,9 +5,10 @@
 
 import { Inject, Injectable } from '@nestjs/common';
 import * as mfm from 'mfm-js';
-import { In } from 'typeorm';
+import { In, DataSource } from 'typeorm';
 import { Endpoint } from '@/server/api/endpoint-base.js';
-import type { DriveFilesRepository, ChannelsRepository, UsersRepository, NotesRepository, UserNotePiningsRepository, UserProfilesRepository, MiUser } from '@/models/_.js';
+import type { DriveFilesRepository, ChannelsRepository, UsersRepository, NotesRepository, UserNotePiningsRepository, UserProfilesRepository } from '@/models/_.js';
+import { MiChannel, MiUser } from '@/models/_.js';
 import { ChannelEntityService } from '@/core/entities/ChannelEntityService.js';
 import { DI } from '@/di-symbols.js';
 import { RoleService } from '@/core/RoleService.js';
@@ -19,6 +20,8 @@ import { normalizeTag } from '@/misc/normalize-tag.js';
 import { GlobalEventService } from '@/core/GlobalEventService.js';
 import { HashtagService } from '@/core/HashtagService.js';
 import { DriveFileEntityService } from '@/core/entities/DriveFileEntityService.js';
+import { QueueService } from '@/core/QueueService.js';
+import { AccountUpdateService } from '@/core/AccountUpdateService.js';
 import { ApiError } from '../../error.js';
 
 export const meta = {
@@ -103,6 +106,7 @@ export const paramDef = {
 		},
 		color: { type: 'string', minLength: 1, maxLength: 16 },
 		isSensitive: { type: 'boolean', nullable: true },
+		isLocked: { type: 'boolean', nullable: true },
 	},
 	required: ['channelId'],
 } as const;
@@ -123,12 +127,16 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private userNotePiningsRepository: UserNotePiningsRepository,
 		@Inject(DI.userProfilesRepository)
 		private userProfilesRepository: UserProfilesRepository,
+		@Inject(DI.db)
+		private db: DataSource,
 
 		private channelEntityService: ChannelEntityService,
 		private notePiningService: NotePiningService,
 		private globalEventService: GlobalEventService,
 		private hashtagService: HashtagService,
 		private driveFileEntityService: DriveFileEntityService,
+		private queueService: QueueService,
+		private accountUpdateService: AccountUpdateService,
 
 		private roleService: RoleService,
 	) {
@@ -281,12 +289,11 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 							this.hashtagService.updateUsertags(user, tags);
 						}
 					}
-					if (Object.keys(updates).length > 0) {
-						await this.usersRepository.update(channel.actorId, updates);
-						this.globalEventService.publishInternalEvent('localUserUpdated', { id: channel.actorId });
+					if (typeof ps.isLocked === 'boolean') {
+						updates.isLocked = ps.isLocked;
 					}
 				}
-				await this.channelsRepository.update(channel.id, {
+				const channelUpdates = {
 					...(ps.name !== undefined ? { name: ps.name } : {}),
 					...(ps.description !== undefined ? { description: ps.description } : {}),
 					...(ps.pinnedNoteIds !== undefined ? { pinnedNoteIds: ps.pinnedNoteIds } : {}),
@@ -294,7 +301,20 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 					...(typeof ps.isArchived === 'boolean' ? { isArchived: ps.isArchived } : {}),
 					...(banner !== undefined ? { bannerId: banner?.id ?? null } : {}),
 					...(typeof ps.isSensitive === 'boolean' ? { isSensitive: ps.isSensitive } : {}),
-				});
+				};
+				if (Object.keys(updates).length > 0 || Object.keys(channelUpdates).length > 0) {
+					await this.db.transaction(async transactionalEntityManager => {
+						if (Object.keys(updates).length > 0 && channel.actorId != null) {
+							await transactionalEntityManager.update(MiUser, channel.actorId, updates);
+						}
+						if (Object.keys(channelUpdates).length > 0) {
+							await transactionalEntityManager.update(MiChannel, channel.id, channelUpdates);
+						}
+					});
+				}
+				if (Object.keys(updates).length > 0 && channel.actorId) {
+					this.globalEventService.publishInternalEvent('localUserUpdated', { id: channel.actorId });
+				}
 			} catch (e) {
 				// DB反映に失敗したらこの処理で新規作成した複製ファイルだけ後始末する（元ファイルは残す）
 				if (channel.actorId != null) {
@@ -304,7 +324,17 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				}
 				throw e;
 			}
-
+			if (channel.actorId) {
+				if (typeof ps.isLocked === 'boolean' && account != null && account.isLocked !== ps.isLocked) {
+					// 承認要件が解除された際、保留中のリクエストが多い場合にリクエストのタイムアウトを防ぐため、保留中のフォローリクエストの承認をキュー経由で非同期に受け付ける
+					if (!ps.isLocked) {
+						await this.queueService.enqueueAcceptAllFollowRequests(account.id);
+					} else {
+						// リモートに manuallyApprovesFollowers の変更を伝える
+						this.accountUpdateService.publishToFollowers(channel.actorId);
+					}
+				}
+			}
 			if (account) {
 				//このaccountは変更前の状態（新旧同一ファイルの時は削除しない）
 				if (updates.bannerId !== undefined && account.bannerId != null && account.bannerId !== updates.bannerId) {

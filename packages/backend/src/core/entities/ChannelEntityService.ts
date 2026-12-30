@@ -82,10 +82,12 @@ export class ChannelEntityService {
 		}
 
 		let iconUrl: string | null = null;
+		let isLocked = false;
 		if (channel.actorId) {
 			const actor = opts?.actors?.get(channel.actorId)
 				?? await this.usersRepository.findOneBy({ id: channel.actorId });
 			channel.actor = actor;
+			isLocked = actor?.isLocked ?? false;
 			// DBにはプロキシを通さないURLを保存しているため、返す際にメディアプロキシのURLを付与する
 			iconUrl = actor?.avatarId != null && actor.avatarUrl ? this.driveFileEntityService.getProxiedUrl(actor.avatarUrl, 'avatar') : null;
 		}
@@ -144,6 +146,7 @@ export class ChannelEntityService {
 			usersCount: channel.usersCount,
 			notesCount: channel.notesCount,
 			isSensitive: channel.isSensitive,
+			isLocked: isLocked,
 			host: channel.host, //ローカルユーザーはnullリモートユーザーはstring
 			actorId: channel.actorId ?? undefined, //マイグレすると無い事がある
 
