@@ -4,6 +4,7 @@
  */
 
 import { Test } from '@nestjs/testing';
+import { MoreThan } from 'typeorm';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { mockDeep, mockReset } from 'vitest-mock-extended';
 import type { FollowingsRepository, FollowRequestsRepository, MiFollowing, MiFollowRequest, MiMeta, UserProfilesRepository, UsersRepository } from '@/models/_.js';
@@ -95,6 +96,35 @@ describe('鍵解除時のフォローリクエスト承認', () => {
 		expect(followings.find).toHaveBeenCalledTimes(1);
 		expect(followings.exists).not.toHaveBeenCalled();
 		expect(users.findOneBy).not.toHaveBeenCalled();
+	});
+
+	test('limit と cursor を指定するとページ単位で取得し、ページが埋まった場合は末尾 ID を nextCursor として返す', async () => {
+		requests.find.mockResolvedValue([
+			{ id: 'req1', followerId: 'first', follower: null },
+			{ id: 'req2', followerId: 'second', follower: null },
+		] as Awaited<ReturnType<FollowRequestsRepository['find']>>);
+
+		const result = await service.acceptAllFollowRequests(receiver, { limit: 2, cursor: 'req0' });
+
+		expect(requests.find).toHaveBeenCalledTimes(1);
+		expect(requests.find).toHaveBeenCalledWith({
+			select: { id: true, followerId: true, follower: true },
+			where: { followeeId: 'receiver', id: MoreThan('req0') },
+			order: { id: 'ASC' },
+			take: 2,
+			relations: { follower: true },
+		});
+		expect(result).toEqual({ nextCursor: 'req2' });
+	});
+
+	test('取得件数が limit 未満なら nextCursor は null', async () => {
+		requests.find.mockResolvedValue([
+			{ id: 'req1', followerId: 'first', follower: null },
+		] as Awaited<ReturnType<FollowRequestsRepository['find']>>);
+
+		const result = await service.acceptAllFollowRequests(receiver, { limit: 2 });
+
+		expect(result).toEqual({ nextCursor: null });
 	});
 });
 

@@ -24,11 +24,43 @@ describe('AvatarDecorationService', () => {
 			on: vi.fn(),
 			off: vi.fn(),
 		};
+		const redisClient = {
+			sadd: vi.fn(),
+			scard: vi.fn().mockResolvedValue(0),
+			spop: vi.fn().mockResolvedValue([]),
+		};
+		const db = {
+			createQueryRunner: vi.fn(),
+		};
+		const insertedValues: any[] = [];
 		const avatarDecorationsRepository = {
-			findOneBy: vi.fn().mockResolvedValue(null),
+			findOneBy: vi.fn(async (where: any) => {
+				if (where.id) return insertedValues.find((v) => v.id === where.id) ?? null;
+				return null;
+			}),
 			findOneByOrFail: vi.fn(),
 			insertOne: vi.fn(async (data: any) => data),
 			update: vi.fn().mockResolvedValue({ affected: 1 }),
+			// (host, rawUrl)検索とINSERT ... ON CONFLICT DO NOTHING(createRemoteDecorationIfAbsent)のクエリビルダ
+			createQueryBuilder: vi.fn(() => {
+				let currentInsert: any;
+				const qb: any = {
+					where: vi.fn().mockReturnThis(),
+					andWhere: vi.fn().mockReturnThis(),
+					orderBy: vi.fn().mockReturnThis(),
+					getOne: vi.fn().mockResolvedValue(null),
+					insert: vi.fn().mockReturnThis(),
+					values: vi.fn((v: any) => {
+						insertedValues.push(v);
+						currentInsert = v;
+						return qb;
+					}),
+					orIgnore: vi.fn().mockReturnThis(),
+					returning: vi.fn().mockReturnThis(),
+					execute: vi.fn(async () => ({ raw: [{ id: currentInsert.id }] })),
+				};
+				return qb;
+			}),
 		};
 		const instancesRepository = {
 			findOneBy: vi.fn().mockResolvedValue({
@@ -56,6 +88,8 @@ describe('AvatarDecorationService', () => {
 		const service = new AvatarDecorationService(
 			config as any,
 			redisForSub as any,
+			redisClient as any,
+			db as any,
 			avatarDecorationsRepository as any,
 			instancesRepository as any,
 			usersRepository as any,
@@ -70,6 +104,7 @@ describe('AvatarDecorationService', () => {
 			avatarDecorationsRepository,
 			usersRepository,
 			httpRequestService,
+			insertedValues,
 		};
 	}
 
@@ -136,7 +171,7 @@ describe('AvatarDecorationService', () => {
 
 	describe('remoteUserUpdate', () => {
 		test('不正な URL や非文字列 id をスキップし、応答サイズ上限を指定する', async () => {
-			const { service, avatarDecorationsRepository, httpRequestService } = createService();
+			const { service, httpRequestService, insertedValues } = createService();
 
 			httpRequestService.send
 				.mockResolvedValueOnce(new Response(JSON.stringify({
@@ -162,19 +197,16 @@ describe('AvatarDecorationService', () => {
 			for (const call of httpRequestService.send.mock.calls) {
 				expect(call[1].size).toBe(MAX_REMOTE_API_RESPONSE_SIZE);
 			}
-			expect(avatarDecorationsRepository.insertOne).toHaveBeenCalledTimes(1);
-			expect(avatarDecorationsRepository.insertOne).toHaveBeenCalledWith(expect.objectContaining({
+			expect(insertedValues).toHaveLength(1);
+			expect(insertedValues[0]).toEqual(expect.objectContaining({
 				remoteId: 'valid-1',
 				url: 'https://remote.example/ok.png',
 				rawUrl: 'https://remote.example/ok.png',
 			}));
-			expect(avatarDecorationsRepository.findOneBy).not.toHaveBeenCalledWith(expect.objectContaining({
-				remoteId: undefined,
-			}));
 		});
 
 		test('リモートユーザーのデコレーション件数を上限で切り詰める', async () => {
-			const { service, avatarDecorationsRepository, httpRequestService } = createService();
+			const { service, httpRequestService, insertedValues } = createService();
 
 			const many = Array.from({ length: MAX_USER_REMOTE_DECORATIONS + 10 }, (_, i) => ({
 				id: `dec-${i}`,
@@ -190,11 +222,11 @@ describe('AvatarDecorationService', () => {
 				host: 'remote.example',
 			} as any);
 
-			expect(avatarDecorationsRepository.insertOne).toHaveBeenCalledTimes(MAX_USER_REMOTE_DECORATIONS);
+			expect(insertedValues).toHaveLength(MAX_USER_REMOTE_DECORATIONS);
 		});
 
 		test('リモートカタログの name / description を DB カラム長に切り詰める', async () => {
-			const { service, avatarDecorationsRepository, httpRequestService } = createService();
+			const { service, avatarDecorationsRepository, httpRequestService, insertedValues } = createService();
 
 			const longName = 'n'.repeat(256 + 100);
 			const longDescription = 'd'.repeat(2048 + 100);
@@ -215,14 +247,14 @@ describe('AvatarDecorationService', () => {
 				host: 'remote.example',
 			} as any);
 
-			expect(avatarDecorationsRepository.insertOne).toHaveBeenCalledWith(expect.objectContaining({
+			expect(insertedValues[0]).toEqual(expect.objectContaining({
 				name: 'n'.repeat(256),
 				description: 'd'.repeat(2048),
 			}));
 		});
 
 		test('33文字以上の remoteId はスキップする', async () => {
-			const { service, avatarDecorationsRepository, httpRequestService } = createService();
+			const { service, httpRequestService, insertedValues } = createService();
 
 			httpRequestService.send
 				.mockResolvedValueOnce(new Response(JSON.stringify({
@@ -234,11 +266,29 @@ describe('AvatarDecorationService', () => {
 
 			await service.remoteUserUpdate({ id: 'user-1', username: 'alice', host: 'remote.example' } as any);
 
-			expect(avatarDecorationsRepository.insertOne).not.toHaveBeenCalled();
+			expect(insertedValues).toHaveLength(0);
+		});
+
+		test('NUL(U+0000)を含むremoteIdはスキップする(PostgreSQLのvarcharに保存できない)', async () => {
+			const { service, httpRequestService, insertedValues } = createService();
+
+			httpRequestService.send
+				.mockResolvedValueOnce(new Response(JSON.stringify({
+					avatarDecorations: [
+						{ id: 'nul\u0000id', url: 'https://remote.example/nul-id.png' },
+						{ id: 'valid-1', url: 'https://remote.example/ok.png' },
+					],
+				})))
+				.mockResolvedValueOnce(new Response(JSON.stringify([])));
+
+			await service.remoteUserUpdate({ id: 'user-1', username: 'alice', host: 'remote.example' } as any);
+
+			expect(insertedValues).toHaveLength(1);
+			expect(insertedValues[0]).toEqual(expect.objectContaining({ remoteId: 'valid-1' }));
 		});
 
 		test('カタログに存在しない decoration は name/description を空文字で保存する', async () => {
-			const { service, avatarDecorationsRepository, httpRequestService } = createService();
+			const { service, httpRequestService, insertedValues } = createService();
 
 			httpRequestService.send
 				.mockResolvedValueOnce(new Response(JSON.stringify({
@@ -250,7 +300,7 @@ describe('AvatarDecorationService', () => {
 
 			await service.remoteUserUpdate({ id: 'user-1', username: 'alice', host: 'remote.example' } as any);
 
-			expect(avatarDecorationsRepository.insertOne).toHaveBeenCalledWith(expect.objectContaining({
+			expect(insertedValues[0]).toEqual(expect.objectContaining({
 				name: '',
 				description: '',
 			}));

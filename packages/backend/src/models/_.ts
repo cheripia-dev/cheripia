@@ -78,9 +78,6 @@ import { MiSystemAccount } from '@/models/SystemAccount.js';
 import { MiSystemWebhook } from '@/models/SystemWebhook.js';
 import { MiUsedUsername } from '@/models/UsedUsername.js';
 import { MiUser } from '@/models/User.js';
-import { MiUserGroup } from '@/models/UserGroup.js';
-import { MiUserGroupInvitation } from '@/models/UserGroupInvitation.js';
-import { MiUserGroupJoining } from '@/models/UserGroupJoining.js';
 import { MiUserIp } from '@/models/UserIp.js';
 import { MiUserKeypair } from '@/models/UserKeypair.js';
 import { MiUserList } from '@/models/UserList.js';
@@ -102,7 +99,31 @@ export interface MiRepository<T extends ObjectLiteral> {
 
 export const miRepository = {
 	async insertOne(entity, findOptions?) {
-		return await this.insert(entity).then(x => this.findOneOrFail({ where: x.identifiers[0], ...findOptions }));
+		const x = await this.insert(entity);
+		const options = { where: x.identifiers[0], ...findOptions };
+		if (this.queryRunner || this.manager.queryRunner) {
+			return await this.findOneOrFail(options);
+		}
+
+		// A replica may not have received the inserted row yet.
+		const runner = this.manager.dataSource.createQueryRunner('master');
+		let readFailed = false;
+		try {
+			return await runner.manager.getRepository(this.target).findOneOrFail(options);
+		} catch (error) {
+			readFailed = true;
+			throw error;
+		} finally {
+			if (readFailed) {
+				try {
+					await runner.release();
+				} catch {
+					// Preserve the original read error.
+				}
+			} else {
+				await runner.release();
+			}
+		}
 	},
 } satisfies MiRepository<ObjectLiteral>;
 
@@ -162,9 +183,6 @@ export {
 	MiSystemAccount,
 	MiUsedUsername,
 	MiUser,
-	MiUserGroup,
-	MiUserGroupInvitation,
-	MiUserGroupJoining,
 	MiUserIp,
 	MiUserKeypair,
 	MiUserList,
@@ -251,9 +269,6 @@ export type SwSubscriptionsRepository = Repository<MiSwSubscription> & MiReposit
 export type SystemAccountsRepository = Repository<MiSystemAccount> & MiRepository<MiSystemAccount>;
 export type UsedUsernamesRepository = Repository<MiUsedUsername> & MiRepository<MiUsedUsername>;
 export type UsersRepository = Repository<MiUser> & MiRepository<MiUser>;
-export type UserGroupsRepository = Repository<MiUserGroup> & MiRepository<MiUserGroup>;
-export type UserGroupInvitationsRepository = Repository<MiUserGroupInvitation> & MiRepository<MiUserGroupInvitation>;
-export type UserGroupJoiningsRepository = Repository<MiUserGroupJoining> & MiRepository<MiUserGroupJoining>;
 export type UserIpsRepository = Repository<MiUserIp> & MiRepository<MiUserIp>;
 export type UserKeypairsRepository = Repository<MiUserKeypair> & MiRepository<MiUserKeypair>;
 export type UserListsRepository = Repository<MiUserList> & MiRepository<MiUserList>;

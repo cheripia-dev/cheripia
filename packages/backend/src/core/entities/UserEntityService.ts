@@ -14,6 +14,7 @@ import type { Packed } from '@/misc/json-schema.js';
 import type { Promiseable } from '@/misc/prelude/await-all.js';
 import { awaitAll } from '@/misc/prelude/await-all.js';
 import { USER_ACTIVE_THRESHOLD, USER_ONLINE_THRESHOLD } from '@/const.js';
+import { obsoleteNotificationTypes } from '@/types.js';
 import type { MiLocalUser, MiPartialLocalUser, MiPartialRemoteUser, MiRemoteUser, MiUser } from '@/models/User.js';
 import {
 	birthdaySchema,
@@ -34,7 +35,6 @@ import type {
 	MutingsRepository,
 	NoteUnreadsRepository,
 	RenoteMutingsRepository,
-	UserGroupJoiningsRepository,
 	UserMemoRepository,
 	UserNotePiningsRepository,
 	UserProfilesRepository,
@@ -143,9 +143,6 @@ export class UserEntityService implements OnModuleInit {
 
 		@Inject(DI.userProfilesRepository)
 		private userProfilesRepository: UserProfilesRepository,
-
-		@Inject(DI.userGroupJoiningsRepository)
-		private userGroupJoiningsRepository: UserGroupJoiningsRepository,
 
 		@Inject(DI.userMemosRepository)
 		private userMemosRepository: UserMemoRepository,
@@ -355,18 +352,32 @@ export class UserEntityService implements OnModuleInit {
 			unreadCount: 0,
 		};
 
+		const streamKey = `notificationTimeline:${userId}`;
 		const latestReadNotificationId = await this.redisClient.get(`latestReadNotification:${userId}`);
 
-		if (!latestReadNotificationId) {
-			response.unreadCount = await this.redisClient.xlen(`notificationTimeline:${userId}`);
-		} else {
-			const latestNotificationIdsRes = await this.redisClient.xrevrange(
-				`notificationTimeline:${userId}`,
-				'+',
-				latestReadNotificationId,
-			);
+		// cheripia: 通知ストリームは perUserNotificationsMaxCount で上限管理されているため、
+		// 未読件数も同じ上限件数だけ走査して廃止済み通知タイプを除外する
+		const notificationsRes = await this.redisClient.xrevrange(
+			streamKey,
+			'+',
+			latestReadNotificationId ?? '-',
+			'COUNT', this.config.perUserNotificationsMaxCount.toString(),
+		);
 
-			response.unreadCount = (latestNotificationIdsRes.length - 1 >= 0) ? latestNotificationIdsRes.length - 1 : 0;
+		for (const [entryId, fields] of notificationsRes) {
+			// cheripia: 既読位置の通知自体は未読に含めない
+			if (latestReadNotificationId != null && entryId === latestReadNotificationId) continue;
+
+			const dataIndex = fields.indexOf('data');
+			if (dataIndex === -1 || fields[dataIndex + 1] == null) continue;
+
+			try {
+				const notification = JSON.parse(fields[dataIndex + 1]) as { type?: string };
+				if (notification.type != null && (obsoleteNotificationTypes as readonly string[]).includes(notification.type)) continue;
+				response.unreadCount++;
+			} catch {
+				// cheripia: 壊れた通知データは未読件数に含めない
+			}
 		}
 
 		if (response.unreadCount > 0) {
@@ -523,7 +534,7 @@ export class UserEntityService implements OnModuleInit {
 			host: user.host,
 			avatarUrl: this.getAvatarUrl(user),
 			avatarBlurhash: (user.avatarId == null ? null : user.avatarBlurhash),
-			avatarDecorations: user.avatarDecorations.length > 0 ? this.avatarDecorationService.getAll((user.host === null) ? 'local' : 'remoteOnly', false).then(decorations => user.avatarDecorations.filter(ud => decorations.some(d => d.id === ud.id)).map(ud => ({
+			avatarDecorations: user.avatarDecorations.length > 0 ? this.avatarDecorationService.getDecorationsByIds((user.host === null) ? 'local' : { host: user.host }, user.avatarDecorations.map(ud => ud.id)).then(decorations => user.avatarDecorations.filter(ud => decorations.has(ud.id)).map(ud => ({
 				id: ud.id,
 				angle: ud.angle || undefined,
 				flipH: ud.flipH || undefined,
@@ -531,7 +542,7 @@ export class UserEntityService implements OnModuleInit {
 				offsetY: ud.offsetY || undefined,
 				scale: ud.scale || undefined,
 				opacity: ud.opacity || undefined,
-				url: this.avatarDecorationService.getPublicUrl(decorations.find(d => d.id === ud.id)!),
+				url: this.avatarDecorationService.getPublicUrl(decorations.get(ud.id)!),
 			}))) : [],
 			isLocked: user.isLocked,
 			isBot: user.isBot,

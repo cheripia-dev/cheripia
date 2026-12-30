@@ -47,6 +47,18 @@ function pointer(target: Element, type: string, x: number, y: number, pointerId 
 	return fireEvent(target, new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId, pointerType: 'touch' }));
 }
 
+async function movePinch(main: HTMLElement, endX: number) {
+	await pointer(main, 'pointerdown', 100, 200);
+	await pointer(main, 'pointerdown', 300, 200, 2);
+	await pointer(main, 'pointermove', endX, 200, 2);
+}
+
+async function pinch(main: HTMLElement, endX: number) {
+	await movePinch(main, endX);
+	await pointer(main, 'pointerup', endX, 200, 2);
+	await pointer(main, 'pointerup', 100, 200);
+}
+
 async function tap(main: HTMLElement, x: number, y: number, endX = x, endY = y) {
 	await pointer(main.querySelector('img, video') ?? main, 'pointerdown', x, y);
 	await pointer(main, 'pointerup', endX, endY);
@@ -70,6 +82,82 @@ beforeEach(() => {
 afterEach(() => {
 	cleanup();
 	vi.restoreAllMocks();
+	preferState.animation = undefined;
+});
+
+describe('Lightbox pinch zoom', () => {
+	test('closes once when pinching from the default scale to 60%', async () => {
+		const view = setup();
+		await pinch(view.main, 220);
+		expect(view.emitted('close')).toHaveLength(1);
+		expect(view.transformer.style.transform).toContain('scale(0.6)');
+	});
+
+	test('restores the default scale when a pinch ends above the close threshold', async () => {
+		const view = setup();
+		await pinch(view.main, 222);
+		expect(view.emitted('close')).toBeUndefined();
+		expect(view.transformer.style.transform).toContain('scale(1)');
+	});
+
+	test('restores the default scale when pinching in from a zoomed-in state', async () => {
+		const view = setup();
+		await pinch(view.main, 360);
+		expect(view.transformer.style.transform).toContain('scale(1.3)');
+		await pinch(view.main, 180); // Shrink past the close threshold.
+		expect(view.emitted('close')).toBeUndefined();
+		expect(view.transformer.style.transform).toContain('scale(1)');
+		await pinch(view.main, 200);
+		expect(view.emitted('close')).toHaveLength(1);
+	});
+
+	test('restores the default scale after a cancelled pinch in', async () => {
+		const view = setup();
+		await movePinch(view.main, 200);
+		expect(view.transformer.style.transform).toContain('scale(0.5)');
+		await pointer(view.main, 'pointercancel', 200, 200, 2);
+		await pointer(view.main, 'pointerup', 100, 200);
+		expect(view.emitted('close')).toBeUndefined();
+		expect(view.transformer.style.transform).toContain('scale(1)');
+	});
+});
+
+describe('Lightbox reduced animation', () => {
+	test('does not enable transition when a pinch resets to neutral while animation is disabled', async () => {
+		preferState.animation = false;
+		const view = setup();
+
+		await pinch(view.main, 222);
+		expect(view.transformer.className).not.toContain('transition');
+	});
+
+	test('does not enable transition when a pinch is clamped while animation is disabled', async () => {
+		preferState.animation = false;
+		const view = setup();
+
+		await movePinch(view.main, 1000);
+		await pointer(view.main, 'pointerup', 1000, 200, 2);
+		expect(view.transformer.className).not.toContain('transition');
+	});
+
+	test('does not enable transition when a vertical swipe is cancelled while animation is disabled', async () => {
+		preferState.animation = false;
+		const view = setup();
+
+		await pointer(view.main, 'pointerdown', 200, 200);
+		await pointer(view.main, 'pointermove', 200, 190);
+		await pointer(view.main, 'pointermove', 200, 180);
+		await pointer(view.main, 'pointercancel', 200, 180);
+		expect(view.transformer.className).not.toContain('transition');
+	});
+
+	test('enables transition when a pinch resets to neutral while animation is enabled', async () => {
+		preferState.animation = true;
+		const view = setup();
+
+		await pinch(view.main, 222);
+		expect(view.transformer.className).toContain('transition');
+	});
 });
 
 describe('Lightbox background taps', () => {

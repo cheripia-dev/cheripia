@@ -6,6 +6,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { describe, expect, beforeAll, afterAll, beforeEach, afterEach, test } from 'vitest';
 import type { MiUser } from '@/models/User.js';
+import type { Config } from '@/config.js';
 import { UserEntityService } from '@/core/entities/UserEntityService.js';
 import { GlobalModule } from '@/GlobalModule.js';
 import { CoreModule } from '@/core/CoreModule.js';
@@ -57,7 +58,6 @@ import { ApClipService } from '@/core/activitypub/models/ApClipService.js';
 import { ChatService } from '@/core/ChatService.js';
 import { SystemAccountService } from '@/core/SystemAccountService.js';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
-import type { Config } from '@/config.js';
 
 process.env.NODE_ENV = 'test';
 
@@ -426,7 +426,7 @@ describe('UserEntityService', () => {
 					host: 'remote.example.com',
 					remoteId: 'remote-id',
 				});
-				avatarDecorationService.cacheRemote.delete();
+				avatarDecorationService.remoteCacheByHost.delete('remote.example.com');
 
 				const user = await createUser({
 					host: 'remote.example.com',
@@ -437,6 +437,41 @@ describe('UserEntityService', () => {
 
 				expect(`${actual.origin}${actual.pathname}`).toBe(`${config.mediaProxy}/avatar.webp`);
 				expect(actual.searchParams.get('url')).toBe(rawUrl);
+			});
+
+			test('packはDBに無いデコレーションidを除外し、順序を維持する', async () => {
+				const avatarDecorationService = app.get<AvatarDecorationService>(AvatarDecorationService);
+				const avatarDecorationsRepository = app.get<AvatarDecorationsRepository>(DI.avatarDecorationsRepository);
+				const inserted = [];
+				for (const name of ['a', 'b']) {
+					inserted.push(await avatarDecorationsRepository.insertOne({
+						id: genAidx(Date.now()),
+						url: `https://remote.example.com/files/decoration-${name}.png`,
+						rawUrl: `https://remote.example.com/files/decoration-${name}.png`,
+						name: `remote-decoration-${name}`,
+						description: '',
+						host: 'remote.example.com',
+						remoteId: `remote-id-${name}`,
+					}));
+				}
+				avatarDecorationService.remoteCacheByHost.delete('remote.example.com');
+
+				try {
+					const user = await createUser({
+						host: 'remote.example.com',
+						avatarDecorations: [
+							{ id: inserted[1].id },
+							{ id: genAidx(Date.now()) }, // 定義行が無くなった装備idは除外される
+							{ id: inserted[0].id },
+						],
+					} as Partial<MiUser>);
+
+					const packed = await service.pack(user);
+					expect(packed.avatarDecorations.map(d => d.id)).toEqual([inserted[1].id, inserted[0].id]);
+				} finally {
+					for (const row of inserted) await avatarDecorationsRepository.delete({ id: row.id });
+					avatarDecorationService.remoteCacheByHost.delete('remote.example.com');
+				}
 			});
 		});
 

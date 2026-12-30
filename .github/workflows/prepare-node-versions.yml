@@ -1,0 +1,38 @@
+name: Prepare Node versions
+
+on:
+  workflow_call:
+    outputs:
+      node-main-major:
+        description: Major version of Node.js from .node-version
+        value: ${{ jobs.prepare.outputs.node-main-major }}
+      node-min-major:
+        description: Major version of Node.js from .github/min.node-version
+        value: ${{ jobs.prepare.outputs.node-min-major }}
+      node-majors:
+        description: JSON object mapping node-label (node-main / node-min) to its Node.js major version
+        value: ${{ jobs.prepare.outputs.node-majors }}
+
+jobs:
+  prepare:
+    name: Prepare Node versions
+    runs-on: ubuntu-latest
+    outputs:
+      node-main-major: ${{ steps.versions.outputs.node-main-major }}
+      node-min-major: ${{ steps.versions.outputs.node-min-major }}
+      node-majors: ${{ steps.versions.outputs.node-majors }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          submodules: false
+      - id: versions
+        run: |
+          node_main_major="$(tr -d '[:space:]' < .node-version)"
+          node_min_major="$(tr -d '[:space:]' < .github/min.node-version)"
+          node_main_major="${node_main_major%%.*}"
+          node_min_major="${node_min_major%%.*}"
+          test -n "$node_main_major"
+          test -n "$node_min_major"
+          echo "node-main-major=$node_main_major" >> "$GITHUB_OUTPUT"
+          echo "node-min-major=$node_min_major" >> "$GITHUB_OUTPUT"
+          echo "node-majors={\"node-main\":\"$node_main_major\",\"node-min\":\"$node_min_major\"}" >> "$GITHUB_OUTPUT"

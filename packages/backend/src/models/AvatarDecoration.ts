@@ -7,6 +7,9 @@ import { Entity, PrimaryColumn, Index, Column, ManyToOne, JoinColumn } from 'typ
 import { id } from './util/id.js';
 
 @Entity('avatar_decoration')
+// (host, md5(rawUrl))のUNIQUE式インデックス。式インデックスはエンティティメタデータで表現できないため
+// synchronize:falseで宣言し、作成はハンドメイドmigrationで行う。検索はmd5()を適用して一致させる(findRemoteDecorationByRawUrl)
+@Index('IDX_avatar_decoration_host_raw_url_md5', { synchronize: false })
 export class MiAvatarDecoration {
 	@PrimaryColumn(id())
 	public id: string;

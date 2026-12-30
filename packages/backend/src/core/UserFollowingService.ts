@@ -5,7 +5,7 @@
 
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
-import { Brackets, In, IsNull } from 'typeorm';
+import { Brackets, In, IsNull, MoreThan } from 'typeorm';
 import type { MiLocalUser, MiPartialLocalUser, MiPartialRemoteUser, MiRemoteUser, MiUser } from '@/models/User.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
 import { QueueService } from '@/core/QueueService.js';
@@ -29,6 +29,7 @@ import type { Config } from '@/config.js';
 import { AccountMoveService } from '@/core/AccountMoveService.js';
 import { UtilityService } from '@/core/UtilityService.js';
 import type { ThinUser } from '@/queue/types.js';
+import { RoleService } from '@/core/RoleService.js';
 import Logger from '../logger.js';
 
 const logger = new Logger('following/create');
@@ -90,6 +91,7 @@ export class UserFollowingService implements OnModuleInit {
 		private accountMoveService: AccountMoveService,
 		private perUserFollowingChart: PerUserFollowingChart,
 		private instanceChart: InstanceChart,
+		private roleService: RoleService,
 	) {
 	}
 
@@ -194,15 +196,28 @@ export class UserFollowingService implements OnModuleInit {
 		) {
 			let autoAccept = false;
 
+			// cheripia: ローカルのチャンネルをフォローする時
+			if (followee.channelId !== null && followee.host === null) {
+				//インスタンスのモデレーターは自動承認
+				autoAccept = this.userEntityService.isLocalUser(follower) ? await this.roleService.isModerator(follower) : false;
+				if (!autoAccept) {
+					//チャンネルの管理者も自動承認
+					followee.channel ??= await this.channelsRepository.findOneBy({ id: followee.channelId });
+					autoAccept = followee.channel?.userId === follower.id;
+				}
+			}
+
 			// 鍵アカウントであっても、既にフォローされていた場合はスルー
-			const isFollowing = await this.followingsRepository.exists({
-				where: {
-					followerId: follower.id,
-					followeeId: followee.id,
-				},
-			});
-			if (isFollowing) {
-				autoAccept = true;
+			if (!autoAccept) {
+				const isFollowing = await this.followingsRepository.exists({
+					where: {
+						followerId: follower.id,
+						followeeId: followee.id,
+					},
+				});
+				if (isFollowing) {
+					autoAccept = true;
+				}
 			}
 
 			// フォローしているユーザーは自動承認オプション
@@ -320,11 +335,8 @@ export class UserFollowingService implements OnModuleInit {
 		// cheripia: followeeがチャンネルアカウントでfollowerがローカルユーザーなら
 		// チャンネルのフォロー状況キャッシュを更新する。
 		// フォローリクエストの承認 (acceptFollowRequest) もここを通るため、ここで発行する。
-		if (followeeUser.channelId && this.userEntityService.isLocalUser(follower)) {
-			this.globalEventService.publishInternalEvent('followChannel', {
-				userId: follower.id,
-				channelId: followeeUser.channelId,
-			});
+		if (this.userEntityService.isLocalUser(follower)) {
+			await this.publishFollowChannel(follower.id, followeeUser.channelId);
 		}
 
 		// Neither followee nor follower has moved.
@@ -383,6 +395,28 @@ export class UserFollowingService implements OnModuleInit {
 	}
 
 	@bindThis
+	private async publishFollowChannel(followerId: MiUser['id'], channelId: MiUser['channelId']): Promise<void> {
+		if (channelId == null) return;
+		const targetChannel = await this.channelsRepository.findOneBy({ id: channelId });
+		if (targetChannel == null) return;
+		this.globalEventService.publishInternalEvent('followChannel', {
+			userId: followerId,
+			channelId: targetChannel.id,
+		});
+	}
+
+	@bindThis
+	private async publishUnfollowChannel(followerId: MiUser['id'], channelId: MiUser['channelId']): Promise<void> {
+		if (channelId == null) return;
+		const targetChannel = await this.channelsRepository.findOneBy({ id: channelId });
+		if (targetChannel == null) return;
+		this.globalEventService.publishInternalEvent('unfollowChannel', {
+			userId: followerId,
+			channelId: targetChannel.id,
+		});
+	}
+
+	@bindThis
 	public async unfollow(
 		follower: {
 			id: MiUser['id']; host: MiUser['host']; uri: MiUser['host']; inbox: MiUser['inbox']; sharedInbox: MiUser['sharedInbox'];
@@ -416,13 +450,7 @@ export class UserFollowingService implements OnModuleInit {
 
 		if (this.userEntityService.isLocalUser(following.follower)) {
 			//followeeがチャンネルでfollowerがユーザー
-			const targetChannel = following.followee.channelId ? await this.channelsRepository.findOneBy({ id: following.followee.channelId }) : null;
-			if (targetChannel) {
-				this.globalEventService.publishInternalEvent('unfollowChannel', {
-					userId: following.follower.id,
-					channelId: targetChannel.id,
-				});
-			}
+			await this.publishUnfollowChannel(following.follower.id, following.followee.channelId);
 		}
 
 		if (!silent && this.userEntityService.isLocalUser(follower)) {
@@ -656,14 +684,20 @@ export class UserFollowingService implements OnModuleInit {
 	@bindThis
 	public async acceptAllFollowRequests(
 		user: Pick<MiLocalUser, 'id' | 'host' | 'uri' | 'inbox' | 'sharedInbox'>,
-	): Promise<void> {
+		opts?: { limit?: number; cursor?: string },
+	): Promise<{ nextCursor: string | null }> {
 		const requests = await this.followRequestsRepository.find({
-			select: { followerId: true, follower: true },
-			where: { followeeId: user.id },
+			select: { id: true, followerId: true, follower: true },
+			where: {
+				followeeId: user.id,
+				...(opts?.cursor != null ? { id: MoreThan(opts.cursor) } : {}),
+			},
+			order: { id: 'ASC' },
+			take: opts?.limit,
 			relations: { follower: true },
 		});
 		if (requests.length === 0) {
-			return;
+			return { nextCursor: null };
 		}
 
 		// フォローを受ける側がリクエストを送ってきた側を既にフォローしているか確認するため、下記を取得する
@@ -705,6 +739,11 @@ export class UserFollowingService implements OnModuleInit {
 				}
 			}
 		}
+
+		// limit が指定されている場合、1回の呼び出しで処理されるのはその数だけの保留中のリクエストです。ページが一杯だった場合は、残りのリクエストを継続ジョブで処理できるよう、最後のリクエストIDが nextCursor として返されます。
+		return {
+			nextCursor: opts?.limit != null && requests.length >= opts.limit ? requests[requests.length - 1].id : null,
+		};
 	}
 
 	/**
@@ -784,16 +823,13 @@ export class UserFollowingService implements OnModuleInit {
 
 		await this.followingsRepository.delete(following.id);
 
-		// cheripia: リモートチャンネルからのRejectなど、followingsから直接レコードが消える経路でも
-		// チャンネルのフォロー状況キャッシュを更新する
-		if (following.followee.channelId && this.userEntityService.isLocalUser(following.follower)) {
-			this.globalEventService.publishInternalEvent('unfollowChannel', {
-				userId: following.follower.id,
-				channelId: following.followee.channelId,
-			});
-		}
-
 		this.decrementFollowing(following.follower, following.followee);
+
+		if (this.userEntityService.isLocalUser(following.follower)) {
+			// cheripia: リモートチャンネルからのRejectなど、followingsから直接レコードが消える経路でも
+			// チャンネルのフォロー状況キャッシュを更新する
+			await this.publishUnfollowChannel(following.follower.id, following.followee.channelId);
+		}
 	}
 
 	/**

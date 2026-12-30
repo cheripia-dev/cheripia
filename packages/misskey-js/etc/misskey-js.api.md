@@ -1091,6 +1091,21 @@ type ChannelsFollowedRequest = operations['channels___followed']['requestBody'][
 type ChannelsFollowedResponse = operations['channels___followed']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
+type ChannelsFollowersAcceptRequest = operations['channels___followers___accept']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChannelsFollowersRejectRequest = operations['channels___followers___reject']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChannelsFollowersRemoveRequest = operations['channels___followers___remove']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChannelsFollowersRequestsRequest = operations['channels___followers___requests']['requestBody']['content']['application/json'];
+
+// @public (undocumented)
+type ChannelsFollowersRequestsResponse = operations['channels___followers___requests']['responses']['200']['content']['application/json'];
+
+// @public (undocumented)
 type ChannelsFollowRequest = operations['channels___follow']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
@@ -1904,6 +1919,11 @@ declare namespace entities {
         ChannelsFollowRequest,
         ChannelsFollowedRequest,
         ChannelsFollowedResponse,
+        ChannelsFollowersAcceptRequest,
+        ChannelsFollowersRejectRequest,
+        ChannelsFollowersRemoveRequest,
+        ChannelsFollowersRequestsRequest,
+        ChannelsFollowersRequestsResponse,
         ChannelsMuteCreateRequest,
         ChannelsMuteDeleteRequest,
         ChannelsMuteListResponse,
@@ -2196,8 +2216,6 @@ declare namespace entities {
         IUpdateAutoDeleteSettingsRequest,
         IUpdateEmailRequest,
         IUpdateEmailResponse,
-        IUserGroupInvitesRequest,
-        IUserGroupInvitesResponse,
         IWebhooksCreateRequest,
         IWebhooksCreateResponse,
         IWebhooksDeleteRequest,
@@ -2368,24 +2386,6 @@ declare namespace entities {
         UsersGetFollowingUsersByBirthdayResponse,
         UsersGetFrequentlyRepliedUsersRequest,
         UsersGetFrequentlyRepliedUsersResponse,
-        UsersGroupsCreateRequest,
-        UsersGroupsCreateResponse,
-        UsersGroupsDeleteRequest,
-        UsersGroupsInvitationsAcceptRequest,
-        UsersGroupsInvitationsRejectRequest,
-        UsersGroupsInviteRequest,
-        UsersGroupsJoinedRequest,
-        UsersGroupsJoinedResponse,
-        UsersGroupsLeaveRequest,
-        UsersGroupsOwnedRequest,
-        UsersGroupsOwnedResponse,
-        UsersGroupsPullRequest,
-        UsersGroupsShowRequest,
-        UsersGroupsShowResponse,
-        UsersGroupsTransferRequest,
-        UsersGroupsTransferResponse,
-        UsersGroupsUpdateRequest,
-        UsersGroupsUpdateResponse,
         UsersListsCreateRequest,
         UsersListsCreateResponse,
         UsersListsCreateFromPublicRequest,
@@ -2440,7 +2440,6 @@ declare namespace entities {
         UserDetailed,
         User,
         UserList,
-        UserGroup,
         Achievement,
         AchievementName,
         Ad,
@@ -3087,12 +3086,6 @@ type IUpdateRequest = operations['i___update']['requestBody']['content']['applic
 type IUpdateResponse = operations['i___update']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
-type IUserGroupInvitesRequest = operations['i___user-group-invites']['requestBody']['content']['application/json'];
-
-// @public (undocumented)
-type IUserGroupInvitesResponse = operations['i___user-group-invites']['responses']['200']['content']['application/json'];
-
-// @public (undocumented)
 type IWebhooksCreateRequest = operations['i___webhooks___create']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
@@ -3445,7 +3438,7 @@ type NotificationsCreateRequest = operations['notifications___create']['requestB
 type NotificationsDeleteRequest = operations['notifications___delete']['requestBody']['content']['application/json'];
 
 // @public (undocumented)
-export const notificationTypes: readonly ["note", "follow", "mention", "reply", "renote", "quote", "reaction", "pollEnded", "scheduledNotePosted", "scheduledNotePostFailed", "receiveFollowRequest", "followRequestAccepted", "groupInvited", "app", "roleAssigned", "chatRoomInvitationReceived", "achievementEarned", "exportCompleted", "test", "login", "createToken"];
+export const notificationTypes: readonly ["note", "follow", "mention", "reply", "renote", "quote", "reaction", "pollEnded", "scheduledNotePosted", "scheduledNotePostFailed", "receiveFollowRequest", "followRequestAccepted", "app", "roleAssigned", "chatRoomInvitationReceived", "achievementEarned", "exportCompleted", "test", "login", "createToken"];
 
 // @public (undocumented)
 export function nyaize(text: string): string;
@@ -3887,9 +3880,6 @@ type UserDetailedNotMe = components['schemas']['UserDetailedNotMe'];
 type UserDetailedNotMeOnly = components['schemas']['UserDetailedNotMeOnly'];
 
 // @public (undocumented)
-type UserGroup = components['schemas']['UserGroup'];
-
-// @public (undocumented)
 type UserList = components['schemas']['UserList'];
 
 // @public (undocumented)
@@ -3954,60 +3944,6 @@ type UsersGetFrequentlyRepliedUsersRequest = operations['users___get-frequently-
 
 // @public (undocumented)
 type UsersGetFrequentlyRepliedUsersResponse = operations['users___get-frequently-replied-users']['responses']['200']['content']['application/json'];
-
-// @public (undocumented)
-type UsersGroupsCreateRequest = operations['users___groups___create']['requestBody']['content']['application/json'];
-
-// @public (undocumented)
-type UsersGroupsCreateResponse = operations['users___groups___create']['responses']['200']['content']['application/json'];
-
-// @public (undocumented)
-type UsersGroupsDeleteRequest = operations['users___groups___delete']['requestBody']['content']['application/json'];
-
-// @public (undocumented)
-type UsersGroupsInvitationsAcceptRequest = operations['users___groups___invitations___accept']['requestBody']['content']['application/json'];
-
-// @public (undocumented)
-type UsersGroupsInvitationsRejectRequest = operations['users___groups___invitations___reject']['requestBody']['content']['application/json'];
-
-// @public (undocumented)
-type UsersGroupsInviteRequest = operations['users___groups___invite']['requestBody']['content']['application/json'];
-
-// @public (undocumented)
-type UsersGroupsJoinedRequest = operations['users___groups___joined']['requestBody']['content']['application/json'];
-
-// @public (undocumented)
-type UsersGroupsJoinedResponse = operations['users___groups___joined']['responses']['200']['content']['application/json'];
-
-// @public (undocumented)
-type UsersGroupsLeaveRequest = operations['users___groups___leave']['requestBody']['content']['application/json'];
-
-// @public (undocumented)
-type UsersGroupsOwnedRequest = operations['users___groups___owned']['requestBody']['content']['application/json'];
-
-// @public (undocumented)
-type UsersGroupsOwnedResponse = operations['users___groups___owned']['responses']['200']['content']['application/json'];
-
-// @public (undocumented)
-type UsersGroupsPullRequest = operations['users___groups___pull']['requestBody']['content']['application/json'];
-
-// @public (undocumented)
-type UsersGroupsShowRequest = operations['users___groups___show']['requestBody']['content']['application/json'];
-
-// @public (undocumented)
-type UsersGroupsShowResponse = operations['users___groups___show']['responses']['200']['content']['application/json'];
-
-// @public (undocumented)
-type UsersGroupsTransferRequest = operations['users___groups___transfer']['requestBody']['content']['application/json'];
-
-// @public (undocumented)
-type UsersGroupsTransferResponse = operations['users___groups___transfer']['responses']['200']['content']['application/json'];
-
-// @public (undocumented)
-type UsersGroupsUpdateRequest = operations['users___groups___update']['requestBody']['content']['application/json'];
-
-// @public (undocumented)
-type UsersGroupsUpdateResponse = operations['users___groups___update']['responses']['200']['content']['application/json'];
 
 // @public (undocumented)
 type UsersListsCreateFromPublicRequest = operations['users___lists___create-from-public']['requestBody']['content']['application/json'];
@@ -4156,8 +4092,8 @@ type VerifyEmailRequest = operations['verify-email']['requestBody']['content']['
 // Warnings were encountered during analysis:
 //
 // src/streaming.ts:57:3 - (ae-forgotten-export) The symbol "ReconnectingWebSocket" needs to be exported by the entry point index.d.ts
-// src/streaming.types.ts:270:4 - (ae-forgotten-export) The symbol "ReversiUpdateKey" needs to be exported by the entry point index.d.ts
-// src/streaming.types.ts:286:4 - (ae-forgotten-export) The symbol "ReversiUpdateSettings" needs to be exported by the entry point index.d.ts
+// src/streaming.types.ts:269:4 - (ae-forgotten-export) The symbol "ReversiUpdateKey" needs to be exported by the entry point index.d.ts
+// src/streaming.types.ts:285:4 - (ae-forgotten-export) The symbol "ReversiUpdateSettings" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

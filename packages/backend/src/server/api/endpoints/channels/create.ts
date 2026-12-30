@@ -70,6 +70,7 @@ export const paramDef = {
 		color: { type: 'string', minLength: 1, maxLength: 16 },
 		isSensitive: { type: 'boolean', nullable: true },
 		username: { type: 'string' },
+		isLocked: { type: 'boolean', nullable: true },
 	},
 	required: ['username'],
 } as const;
@@ -139,6 +140,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 					ownerId: me.id,
 					description: ps.description,
 					ignorePreservedUsernames: await this.roleService.isModerator(me),
+					isLocked: ps.isLocked ?? false,
 				});
 				_channel = channel;
 				actor = account;

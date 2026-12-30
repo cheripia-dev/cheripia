@@ -7,20 +7,19 @@ import { Inject, Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { In } from 'typeorm';
 import { DI } from '@/di-symbols.js';
-import type { FollowRequestsRepository, NotesRepository, MiUser, UsersRepository, UserGroupInvitationsRepository } from '@/models/_.js';
+import type { FollowRequestsRepository, NotesRepository, MiUser, UsersRepository } from '@/models/_.js';
 import { awaitAll } from '@/misc/prelude/await-all.js';
 import type { MiGroupedNotification, MiNotification } from '@/models/Notification.js';
 import type { MiNote } from '@/models/Note.js';
 import type { Packed } from '@/misc/json-schema.js';
 import { bindThis } from '@/decorators.js';
-import { FilterUnionByProperty, groupedNotificationTypes } from '@/types.js';
+import { FilterUnionByProperty, groupedNotificationTypes, obsoleteNotificationTypes } from '@/types.js';
 import { CacheService } from '@/core/CacheService.js';
 import { RoleEntityService } from './RoleEntityService.js';
 import { ChatEntityService } from './ChatEntityService.js';
 import type { OnModuleInit } from '@nestjs/common';
 import type { UserEntityService } from './UserEntityService.js';
 import type { NoteEntityService } from './NoteEntityService.js';
-import type { UserGroupInvitationEntityService } from './UserGroupInvitationEntityService.js';
 
 const NOTE_REQUIRED_NOTIFICATION_TYPES = new Set([
 	'note',
@@ -42,7 +41,6 @@ export class NotificationEntityService implements OnModuleInit {
 	private noteEntityService: NoteEntityService;
 	private roleEntityService: RoleEntityService;
 	private chatEntityService: ChatEntityService;
-	private userGroupInvitationEntityService: UserGroupInvitationEntityService;
 
 	constructor(
 		private moduleRef: ModuleRef,
@@ -56,9 +54,6 @@ export class NotificationEntityService implements OnModuleInit {
 		@Inject(DI.followRequestsRepository)
 		private followRequestsRepository: FollowRequestsRepository,
 
-		@Inject(DI.userGroupInvitationsRepository)
-		private userGroupInvitationsRepository: UserGroupInvitationsRepository,
-
 		private cacheService: CacheService,
 	) {
 	}
@@ -68,7 +63,6 @@ export class NotificationEntityService implements OnModuleInit {
 		this.noteEntityService = this.moduleRef.get('NoteEntityService');
 		this.roleEntityService = this.moduleRef.get('RoleEntityService');
 		this.chatEntityService = this.moduleRef.get('ChatEntityService');
-		this.userGroupInvitationEntityService = this.moduleRef.get('UserGroupInvitationEntityService');
 	}
 
 	/**
@@ -86,6 +80,9 @@ export class NotificationEntityService implements OnModuleInit {
 		},
 	): Promise<Packed<'Notification'> | null> {
 		const notification = src;
+
+		// cheripia: 廃止された通知タイプ（Redisに残っている可能性がある）は表示しない
+		if ((obsoleteNotificationTypes as readonly string[]).includes(notification.type)) return null;
 
 		if (options.checkValidNotifier !== false && !(await this.#isValidNotifier(notification, meId))) return null;
 
@@ -191,13 +188,6 @@ export class NotificationEntityService implements OnModuleInit {
 			return null;
 		}
 
-		const needsGroupInvitation = notification.type === 'groupInvited';
-		const groupInvitation = needsGroupInvitation ? await this.userGroupInvitationEntityService.pack(notification.userGroupInvitationId).catch(() => null) : undefined;
-		// if the invitation has been deleted, don't show this notification
-		if (needsGroupInvitation && !groupInvitation) {
-			return null;
-		}
-
 		return await awaitAll({
 			id: notification.id,
 			createdAt: new Date(notification.createdAt).toISOString(),
@@ -207,9 +197,6 @@ export class NotificationEntityService implements OnModuleInit {
 			...(noteIfNeed != null ? { note: noteIfNeed } : {}),
 			...(notification.type === 'reaction' ? {
 				reaction: notification.reaction,
-			} : {}),
-			...(notification.type === 'groupInvited' ? {
-				invitation: groupInvitation,
 			} : {}),
 			...(notification.type === 'roleAssigned' ? {
 				role: role,
@@ -244,7 +231,7 @@ export class NotificationEntityService implements OnModuleInit {
 	): Promise<T[]> {
 		if (notifications.length === 0) return [];
 
-		let validNotifications = notifications;
+		let validNotifications = notifications.filter(x => !(obsoleteNotificationTypes as readonly string[]).includes(x.type));
 
 		validNotifications = await this.#filterValidNotifier(validNotifications, meId);
 

@@ -10,7 +10,7 @@ import fastifyAccepts from '@fastify/accepts';
 import httpSignature from '@peertube/http-signature';
 import { Brackets, IsNull, LessThan, Not } from 'typeorm';
 import accepts from 'accepts';
-import vary from 'vary';
+import { vary } from 'vary';
 import secureJson from 'secure-json-parse';
 import * as mfm from 'mfm-js';
 import { DI } from '@/di-symbols.js';
@@ -534,6 +534,46 @@ export class ActivityPubServerService {
 			renderedNotes,
 		);
 
+		reply.header('Cache-Control', 'public, max-age=180');
+		this.setResponseType(request, reply);
+		return (this.apRendererService.addContext(rendered));
+	}
+
+	@bindThis
+	private async decorations(request: FastifyRequest<{
+		Params: { user: string; };
+	}>, reply: FastifyReply) {
+		if (this.meta.federation === 'none') {
+			reply.code(403);
+			return;
+		}
+		const userId = request.params.user;
+
+		const user = await this.usersRepository.findOne({
+			where: {
+				id: userId,
+				host: IsNull(),
+			},
+			select: {
+				id: true,
+				host: true,
+				avatarDecorations: true,
+			},
+		});
+
+		if (user == null) {
+			reply.code(404);
+			return;
+		}
+		const partOf = `${this.config.url}/users/${userId}/collections/decorations`;
+		const decorations = await this.apRendererService.renderDecorations(user);
+		const rendered = this.apRendererService.renderOrderedCollection(
+			partOf,
+			decorations.length,
+			undefined,
+			undefined,
+			decorations,
+		);
 		reply.header('Cache-Control', 'public, max-age=180');
 		this.setResponseType(request, reply);
 		return (this.apRendererService.addContext(rendered));
@@ -1078,6 +1118,11 @@ export class ActivityPubServerService {
 			Params: { clip: string; };
 			Querystring: { since_id?: string; until_id?: string; page?: string; };
 		}>('/clips/:clip', { constraints: { apOrHtml: 'ap' } }, async (request, reply) => await this.clips(request, reply));
+
+		// _cheripia_decorations
+		fastify.get<{
+			Params: { user: string; };
+		}>('/users/:user/collections/decorations', async (request, reply) => await this.decorations(request, reply));
 
 		// publickey
 		fastify.get<{ Params: { user: string; } }>('/users/:user/publickey', async (request, reply) => {

@@ -197,8 +197,9 @@ export class SignupService {
 		avatarUrl?: MiUser['avatarUrl'];
 		avatarBlurhash?: MiUser['avatarBlurhash'];
 		ignorePreservedUsernames?: boolean;
+		isLocked?: boolean;
 	}) {
-		const { username, name, bannerId, avatarId, avatarUrl, avatarBlurhash, description, ownerId } = opts;
+		const { username, name, bannerId, avatarId, avatarUrl, avatarBlurhash, description, ownerId, isLocked } = opts;
 
 		// Validate username
 		if (!this.userEntityService.validateLocalUsername(username)) {
@@ -298,6 +299,7 @@ export class SignupService {
 				avatarId: avatarId ?? null,
 				avatarUrl: avatarFile ? this.driveFileEntityService.getPublicUrl({ file: avatarFile, allowProxiedUrl: false }) : null,
 				avatarBlurhash: avatarFile ? avatarFile.blurhash : null,
+				isLocked: isLocked ?? false,
 			}));
 
 			await transactionalEntityManager.save(new MiUserKeypair({

@@ -78,6 +78,11 @@ export const packedChannelSchema = {
 			type: 'boolean',
 			optional: false, nullable: false,
 		},
+		isLocked: {
+			type: 'boolean',
+			optional: false, nullable: false,
+			description: 'cheripia: Whether the channel account requires approval for follows. For remote channels, this corresponds to the Group\'s manuallyApprovesFollowers.',
+		},
 		isFollowing: {
 			type: 'boolean',
 			optional: true, nullable: false,
@@ -95,11 +100,6 @@ export const packedChannelSchema = {
 			type: 'boolean',
 			optional: true, nullable: false,
 			description: 'cheripia: Whether you have a pending follow request to this channel.',
-		},
-		isLocked: {
-			type: 'boolean',
-			optional: false, nullable: false,
-			description: 'cheripia: Whether the channel account requires approval for follows. For remote channels, this corresponds to the Group\'s manuallyApprovesFollowers.',
 		},
 		pinnedNotes: {
 			type: 'array',
