@@ -145,12 +145,12 @@ async function onClick() {
 				}
 			}
 
-			// リモートチャンネルまたは承認制のチャンネルはフォローリクエストとして扱われる
-			if (props.channel.host != null || props.channel.isLocked) {
-				hasPendingFollowRequestFromYou.value = true;
-			} else {
-				isFollowing.value = true;
-			}
+			// cheripia: 自動承認や既フォロー時もあるため、フォロー後の状態はサーバーに問い合わせる
+			const updated = await misskeyApi('channels/show', {
+				channelId: props.channel.id,
+			});
+			isFollowing.value = updated.isFollowing ?? false;
+			hasPendingFollowRequestFromYou.value = updated.hasPendingFollowRequestFromYou ?? false;
 		}
 	} catch (err) {
 		console.error(err);

@@ -660,6 +660,11 @@ describe('Channel', () => {
 			assert.strictEqual(follow.status, 204);
 			assert.ok(await isFollower(owner.id, owner), '即フォロワーになる');
 			assert.ok(!(await hasPendingRequest(owner.id)), '承認待ちに入らない');
+
+			const show = await api('channels/show', { channelId: channel.id }, owner);
+			assert.strictEqual(show.status, 200);
+			assert.strictEqual(show.body.isFollowing, true);
+			assert.strictEqual(show.body.hasPendingFollowRequestFromYou, false);
 		});
 
 		test('インスタンスのモデレーターは即フォロワーになる', async () => {
@@ -667,6 +672,11 @@ describe('Channel', () => {
 			assert.strictEqual(follow.status, 204);
 			assert.ok(await isFollower(moderator.id, owner), '即フォロワーになる');
 			assert.ok(!(await hasPendingRequest(moderator.id)), '承認待ちに入らない');
+
+			const show = await api('channels/show', { channelId: channel.id }, moderator);
+			assert.strictEqual(show.status, 200);
+			assert.strictEqual(show.body.isFollowing, true);
+			assert.strictEqual(show.body.hasPendingFollowRequestFromYou, false);
 		});
 
 		test('承認権限のないユーザーは承認待ちになる', async () => {
@@ -674,6 +684,11 @@ describe('Channel', () => {
 			assert.strictEqual(follow.status, 204);
 			assert.ok(!(await isFollower(stranger.id, owner)), 'フォロワーにならない');
 			assert.ok(await hasPendingRequest(stranger.id), '承認待ちに入る');
+
+			const show = await api('channels/show', { channelId: channel.id }, stranger);
+			assert.strictEqual(show.status, 200);
+			assert.strictEqual(show.body.isFollowing, true);
+			assert.strictEqual(show.body.hasPendingFollowRequestFromYou, true);
 		});
 
 		test('承認制でないチャンネルでは権限の有無に関わらず即フォロワーになる', async () => {
@@ -687,6 +702,51 @@ describe('Channel', () => {
 			const followers = await api('users/followers', { userId: unlocked.body.actorId! }, owner);
 			assert.strictEqual(followers.status, 200);
 			assert.ok(followers.body.some((f) => f.follower?.id === stranger.id), '即フォロワーになる');
+		});
+	});
+
+	describe('保留中フォローの状態と取り消し', () => {
+		const createFixture = async () => {
+			const owner = await signup({ username: randomString() });
+			const follower = await signup({ username: randomString() });
+			const res = await api('channels/create', { name: 'pending-state-channel', username: randomString(), isLocked: true }, owner);
+			assert.strictEqual(res.status, 200);
+			return { owner, follower, channel: res.body };
+		};
+
+		test('保留中のフォローは isFollowing が true で申請中と判別でき、再フォローは ALREADY_FOLLOWING', async () => {
+			const { follower, channel } = await createFixture();
+
+			const follow = await api('channels/follow', { channelId: channel.id }, follower);
+			assert.strictEqual(follow.status, 204);
+
+			const show = await api('channels/show', { channelId: channel.id }, follower);
+			assert.strictEqual(show.status, 200);
+			assert.strictEqual(show.body.isFollowing, true);
+			assert.strictEqual(show.body.hasPendingFollowRequestFromYou, true);
+
+			const refollow = await api('channels/follow', { channelId: channel.id }, follower);
+			assert.strictEqual(refollow.status, 400);
+			assert.strictEqual(castAsError(refollow.body as any).error.code, 'ALREADY_FOLLOWING');
+		});
+
+		test('保留中に unfollow すると申請が取り消され、フォロー状態も解除される', async () => {
+			const { owner, follower, channel } = await createFixture();
+
+			const follow = await api('channels/follow', { channelId: channel.id }, follower);
+			assert.strictEqual(follow.status, 204);
+
+			const unfollow = await api('channels/unfollow', { channelId: channel.id }, follower);
+			assert.strictEqual(unfollow.status, 204);
+
+			const show = await api('channels/show', { channelId: channel.id }, follower);
+			assert.strictEqual(show.status, 200);
+			assert.strictEqual(show.body.isFollowing, false);
+			assert.strictEqual(show.body.hasPendingFollowRequestFromYou, false);
+
+			const requests = await api('channels/followers/requests', { channelId: channel.id }, owner);
+			assert.strictEqual(requests.status, 200);
+			assert.ok(!requests.body.some((req: { follower: { id: string } }) => req.follower.id === follower.id), '取り消した申請は消える');
 		});
 	});
 });
