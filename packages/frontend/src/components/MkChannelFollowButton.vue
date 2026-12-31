@@ -72,7 +72,7 @@ function onFollowChange(user: Misskey.entities.UserDetailed): void {
 
 async function onClick() {
 	const isLoggedIn = await pleaseLogin({
-		openOnRemote: {
+		openOnRemote: props.channel.actorId == null ? undefined : {
 			type: 'lookup',
 			url: `https://${host}/users/${props.channel.actorId}`,
 		},
