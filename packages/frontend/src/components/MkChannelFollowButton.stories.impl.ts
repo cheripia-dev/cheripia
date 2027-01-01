@@ -27,6 +27,14 @@ const mswParameters = {
 			action('POST /api/channels/unfollow')(await request.json());
 			return HttpResponse.json({});
 		}),
+		http.post('/api/channels/show', async ({ request }) => {
+			action('POST /api/channels/show')(await request.json());
+			return HttpResponse.json({
+				...channel(),
+				isFollowing: true,
+				hasPendingFollowRequestFromYou: false,
+			});
+		}),
 	],
 };
 
