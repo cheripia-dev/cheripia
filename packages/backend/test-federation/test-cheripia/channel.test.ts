@@ -854,31 +854,38 @@ describe('Channel', () => {
 		});
 
 		afterEach(async () => {
-			for (const channelId of [aliceChInB.id, lockedChInB?.id]) {
-				if (channelId == null) continue;
-				await bob.client.request('channels/unfollow', { channelId }).catch(() => {});
-				await waitFor(async () => {
-					const channel = await bob.client.request('channels/show', { channelId });
-					return channel.isFollowing !== true;
-				}, { timeout: 20000, interval: 500 }).catch(() => {});
-			}
+			if (lockedChInB == null) return;
+			await bob.client.request('channels/unfollow', { channelId: lockedChInB.id }).catch(() => {});
+			await waitFor(async () => {
+				const channel = await bob.client.request('channels/show', { channelId: lockedChInB.id });
+				return channel.isFollowing !== true;
+			}, { timeout: 20000, interval: 500 }).catch(() => {});
+			await waitFor(async () => {
+				const requests = await alice.client.request('channels/followers/requests', { channelId: lockedCh.id });
+				if (requests.some(request => request.follower.id === bobInA.id)) return false;
+				const followers = await alice.client.request('users/followers', { userId: lockedCh.actorId!, limit: 100 });
+				return !followers.some(it => it.id === bobInA.id);
+			}, { timeout: 20000, interval: 500 }).catch(() => {});
 		});
 
 		test('リモートチャンネルのフォローは申請中も isFollowing が true で、申請中であることが分かる', async () => {
-			assert(aliceCh.actorId);
+			assert(lockedCh.actorId);
 
-			await bob.client.request('channels/follow', { channelId: aliceChInB.id });
+			const unlocked = await bob.client.request('channels/show', { channelId: aliceChInB.id });
+			strictEqual(unlocked.isLocked, false, 'ローカル側で作られたチャンネルアカウントは承認制ではない');
 
-			const showing = await bob.client.request('channels/show', { channelId: aliceChInB.id });
+			await bob.client.request('channels/follow', { channelId: lockedChInB.id });
+
+			const showing = await bob.client.request('channels/show', { channelId: lockedChInB.id });
 			strictEqual(showing.isFollowing, true, '申請中もフォロー中として応答する');
 			strictEqual(showing.hasPendingFollowRequestFromYou, true, 'フォローリクエスト中であることが分かる');
-			strictEqual(showing.isLocked, false, 'ローカル側で作られたチャンネルアカウントは承認制ではない');
+			strictEqual(showing.isLocked, true, '承認制チャンネルである');
 
 			const followed = await bob.client.request('channels/followed', { limit: 100 });
-			assert(followed.some(it => it.id === aliceChInB.id), '申請中のチャンネルもフォロー済み一覧に含まれる');
+			assert(followed.some(it => it.id === lockedChInB.id), '申請中のチャンネルもフォロー済み一覧に含まれる');
 
 			await rejects(
-				async () => await bob.client.request('channels/follow', { channelId: aliceChInB.id }),
+				async () => await bob.client.request('channels/follow', { channelId: lockedChInB.id }),
 				(err: any) => {
 					strictEqual(err.code, 'ALREADY_FOLLOWING');
 					return true;
@@ -887,7 +894,13 @@ describe('Channel', () => {
 
 			// a.test 側で承認されると申請中が解ける (isFollowing は true のまま)
 			await waitFor(async () => {
-				const channel = await bob.client.request('channels/show', { channelId: aliceChInB.id });
+				const requests = await alice.client.request('channels/followers/requests', { channelId: lockedCh.id });
+				return requests.some(request => request.follower.id === bobInA.id);
+			}, { timeout: 20000, interval: 500 });
+			await alice.client.request('channels/followers/accept', { channelId: lockedCh.id, userId: bobInA.id });
+
+			await waitFor(async () => {
+				const channel = await bob.client.request('channels/show', { channelId: lockedChInB.id });
 				return channel.isFollowing === true && channel.hasPendingFollowRequestFromYou === false;
 			}, { timeout: 20000, interval: 500 });
 		});
