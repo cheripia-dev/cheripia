@@ -41,8 +41,8 @@ export function channel(id = 'somechannelid', name = 'Some Channel', bannerUrl: 
 	usersCount: 1,
 	notesCount: 1,
 	isSensitive: false,
-	isLocked: false,
 	host: null,
+	isLocked: false,
 };
 }
 

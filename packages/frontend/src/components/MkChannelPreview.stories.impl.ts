@@ -39,3 +39,22 @@ export const Default = {
 		}),
 	],
 } satisfies StoryObj<typeof MkChannelPreview>;
+
+export const RequestPending = {
+	render: Default.render,
+	args: {
+		// cheripia: フォローリクエストが保留中のリモートチャンネル
+		channel: {
+			...channel('remotechannel', 'Remote Channel'),
+			host: 'remote.example.com',
+			actorId: 'somechannelactorid',
+			isFollowing: true,
+			isLocked: true,
+			hasPendingFollowRequestFromYou: true,
+		},
+	},
+	decorators: Default.decorators,
+	parameters: {
+		layout: 'fullscreen',
+	},
+} satisfies StoryObj<typeof MkChannelPreview>;

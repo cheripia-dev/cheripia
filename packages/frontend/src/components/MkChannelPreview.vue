@@ -13,6 +13,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 				<span><i class="ti ti-device-tv"></i> {{ channel.name }}</span>
 			</div>
 			<div v-if="channel.isSensitive" class="sensitiveIndicator">{{ i18n.ts.sensitive }}</div>
+			<!-- cheripia: チャンネルのフォローはチャンネルアカウントのフォローとして処理されるため、
+			     isFollowing はフォローリクエストが保留中も true になる。保留中であることを明示する。 -->
+			<div v-if="channel.hasPendingFollowRequestFromYou" class="pendingIndicator">
+				<i class="ti ti-hourglass-empty"></i>
+				<span>{{ i18n.ts.followRequestPending }}</span>
+			</div>
 			<div class="status">
 				<div>
 					<i class="ti ti-users ti-fw"></i>
@@ -46,7 +52,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</footer>
 	</MkA>
 	<div
-		v-if="channel.lastNotedAt && (channel.isFavorited || channel.isFollowing) && (!lastReadedAt || Date.parse(channel.lastNotedAt) > lastReadedAt)"
+		v-if="channel.lastNotedAt && (channel.isFavorited || channel.isFollowing) && !channel.hasPendingFollowRequestFromYou && (!lastReadedAt || Date.parse(channel.lastNotedAt) > lastReadedAt)"
 		class="indicator"
 	></div>
 </div>
@@ -174,6 +180,22 @@ const bannerStyle = computed(() => {
 			border-radius: 6px;
 			font-weight: bold;
 			font-size: 1em;
+			padding: 4px 7px;
+		}
+
+		> .pendingIndicator {
+			position: absolute;
+			z-index: 1;
+			bottom: 56px;
+			left: 16px;
+			display: flex;
+			align-items: center;
+			gap: 4px;
+			background: color(from var(--MI_THEME-panel) srgb r g b / 0.7);
+			color: var(--MI_THEME-accent);
+			border-radius: 6px;
+			font-weight: bold;
+			font-size: 0.9em;
 			padding: 4px 7px;
 		}
 	}

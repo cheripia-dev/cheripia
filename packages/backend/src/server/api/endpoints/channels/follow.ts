@@ -7,7 +7,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import type { ChannelsRepository } from '@/models/_.js';
 import { DI } from '@/di-symbols.js';
-import { ChannelFollowingService } from '@/core/ChannelFollowingService.js';
+import { ChannelFollowingService, pendingFollowRequestErrorId } from '@/core/ChannelFollowingService.js';
 import { IdentifiableError } from '@/misc/identifiable-error.js';
 import { ApiError } from '../../error.js';
 
@@ -64,6 +64,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				if (e instanceof IdentifiableError) {
 					// cheripia: ChannelFollowingsRepositoryが削除されているため、uuidがmisskeyのものと異なる
 					if (e.id === 'ec3f65c0-a9d1-47d9-8791-b2e7b9dcdced') throw new ApiError(meta.errors.alreadyFollowing);
+					// cheripia: フォローリクエストが保留中もフォロー中として扱う
+					if (e.id === pendingFollowRequestErrorId) throw new ApiError(meta.errors.alreadyFollowing);
 				}
 				throw e;
 			}

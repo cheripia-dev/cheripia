@@ -4,13 +4,11 @@
  */
 
 import { Inject, Injectable } from '@nestjs/common';
-import { ObjectLiteral, SelectQueryBuilder } from 'typeorm';
 import { Endpoint } from '@/server/api/endpoint-base.js';
-import type { FollowingsRepository } from '@/models/_.js';
+import type { ChannelsRepository } from '@/models/_.js';
 import { QueryService } from '@/core/QueryService.js';
 import { ChannelEntityService } from '@/core/entities/ChannelEntityService.js';
 import { DI } from '@/di-symbols.js';
-import { IdService } from '@/core/IdService.js';
 
 export const meta = {
 	tags: ['channels', 'account'],
@@ -45,65 +43,45 @@ export const paramDef = {
 @Injectable()
 export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-disable-line import/no-default-export
 	constructor(
-		@Inject(DI.followingsRepository)
-		private followingsRepository: FollowingsRepository,
+		@Inject(DI.channelsRepository)
+		private channelsRepository: ChannelsRepository,
 
 		private channelEntityService: ChannelEntityService,
 		private queryService: QueryService,
-		private idService: IdService,
 	) {
 		super(meta, paramDef, async (ps, me) => {
-			const q = this.followingsRepository.createQueryBuilder('following').leftJoinAndSelect('following.followee', 'followee');
-			const query = this.makePaginationQuery(
+			// cheripia: チャンネルのフォローはチャンネルアカウントのフォローとして扱われるため、
+			// フォローリクエストが保留中のチャンネルもフォロー中の一覧に含める。
+			// フォロー対象のアクターIDを先にUNIONで収集してからchannelテーブルに結合する。
+			// 2つのLEFT JOINをORで絞り込む形にするとPostgreSQLがchannel全件を走査するため、この順序を変えないこと。
+			// 並び順は従来通りチャンネルIDの降順 (following.followee.channelId)。
+			const q = this.channelsRepository.createQueryBuilder('channel')
+				.innerJoin(
+					'(SELECT "followeeId" AS "actorId" FROM "following" WHERE "followerId" = :userId'
+					+ ' UNION SELECT "followeeId" AS "actorId" FROM "follow_request" WHERE "followerId" = :userId)',
+					'followed_channel',
+					'followed_channel."actorId" = channel."actorId"',
+					{ userId: me.id },
+				);
+
+			const query = this.queryService.makePaginationQuery(
 				q,
 				ps.sinceId,
 				ps.untilId,
 				ps.sinceDate,
 				ps.untilDate,
-				'followee.channelId',
-			)
-				.andWhere({ followerId: me.id })
-				.andWhere('followee.channelId IS NOT NULL');
+			);
 
-			const followings = (await query
+			const channels = await query
 				.limit(ps.limit)
-				.getMany()).map(x => x.followee?.channelId).filter(x => x != null);
+				.getMany();
 
-			return await Promise.all(followings.map(x => this.channelEntityService.pack(x, me)));
+			const packed = await this.channelEntityService.packMany(channels, me);
+
+			// packManyはIDの昇順で並び替えるため、クエリの並び順に戻す
+			const order = new Map(channels.map((it, i) => [it.id, i]));
+
+			return packed.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
 		});
-	}
-	//queryServiceはjoinしたテーブルでソートができない
-	private makePaginationQuery<T extends ObjectLiteral>(
-		q: SelectQueryBuilder<T>,
-		sinceId?: string | null,
-		untilId?: string | null,
-		sinceDate?: number | null,
-		untilDate?: number | null,
-		targetColumn = 'id',
-	): SelectQueryBuilder<T> {
-		if (sinceId && untilId) {
-			q.andWhere(`${targetColumn} > :sinceId`, { sinceId: sinceId });
-			q.andWhere(`${targetColumn} < :untilId`, { untilId: untilId });
-			q.orderBy(`${targetColumn}`, 'DESC');
-		} else if (sinceId) {
-			q.andWhere(`${targetColumn} > :sinceId`, { sinceId: sinceId });
-			q.orderBy(`${targetColumn}`, 'ASC');
-		} else if (untilId) {
-			q.andWhere(`${targetColumn} < :untilId`, { untilId: untilId });
-			q.orderBy(`${targetColumn}`, 'DESC');
-		} else if (sinceDate && untilDate) {
-			q.andWhere(`${targetColumn} > :sinceId`, { sinceId: this.idService.gen(sinceDate) });
-			q.andWhere(`${targetColumn} < :untilId`, { untilId: this.idService.gen(untilDate) });
-			q.orderBy(`${targetColumn}`, 'DESC');
-		} else if (sinceDate) {
-			q.andWhere(`${targetColumn} > :sinceId`, { sinceId: this.idService.gen(sinceDate) });
-			q.orderBy(`${targetColumn}`, 'ASC');
-		} else if (untilDate) {
-			q.andWhere(`${targetColumn} < :untilId`, { untilId: this.idService.gen(untilDate) });
-			q.orderBy(`${targetColumn}`, 'DESC');
-		} else {
-			q.orderBy(`${targetColumn}`, 'DESC');
-		}
-		return q;
 	}
 }

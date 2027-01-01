@@ -6,13 +6,20 @@
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import Redis from 'ioredis';
 import { DI } from '@/di-symbols.js';
-import type { UsersRepository, FollowingsRepository, ChannelsRepository, MiUser } from '@/models/_.js';
+import type { UsersRepository, FollowingsRepository, FollowRequestsRepository, ChannelsRepository, MiUser } from '@/models/_.js';
 import { MiChannel } from '@/models/_.js';
 import { GlobalEvents, GlobalEventService } from '@/core/GlobalEventService.js';
+import { IdentifiableError } from '@/misc/identifiable-error.js';
 import { bindThis } from '@/decorators.js';
 import { RedisKVCache } from '@/misc/cache.js';
 import { UserEntityService } from './entities/UserEntityService.js';
 import { UserFollowingService } from './UserFollowingService.js';
+
+/**
+ * cheripia: チャンネルのフォローリクエストが保留中に channels/follow を呼んだ時に使う識別子。
+ * channels/follow の alreadyFollowing へ変換される。
+ */
+export const pendingFollowRequestErrorId = 'ac30a9df-d8c9-4c4e-ac29-7eec221f0ff2';
 
 @Injectable()
 export class ChannelFollowingService implements OnModuleInit {
@@ -27,6 +34,8 @@ export class ChannelFollowingService implements OnModuleInit {
 		private channelsRepository: ChannelsRepository,
 		@Inject(DI.followingsRepository)
 		private followingsRepository: FollowingsRepository,
+		@Inject(DI.followRequestsRepository)
+		private followRequestsRepository: FollowRequestsRepository,
 		@Inject(DI.usersRepository)
 		private usersRepository: UsersRepository,
 
@@ -105,6 +114,14 @@ export class ChannelFollowingService implements OnModuleInit {
 		if (targetChannel.actor == null) {
 			return;
 		}
+
+		// cheripia: チャンネルのフォローはチャンネルアカウントのフォローとして処理されるため、
+		// 保留中のフォローリクエストも API 上はフォローとして扱う。
+		// 保留中に follow が呼ばれた時はリクエストを作り直さず、already following として返す。
+		if (await this.hasPendingFollowRequestFromYou(requestUser, targetChannel)) {
+			throw new IdentifiableError(pendingFollowRequestErrorId, 'follow request is pending');
+		}
+
 		await this.userFollowingService.follow(requestUser, targetChannel.actor);
 	}
 
@@ -120,7 +137,53 @@ export class ChannelFollowingService implements OnModuleInit {
 		if (targetChannel.actor == null) {
 			return;
 		}
-		await this.userFollowingService.unfollow(requestUser, targetChannel.actor);
+
+		const isFollowing = await this.followingsRepository.exists({
+			where: {
+				followerId: requestUser.id,
+				followeeId: targetChannel.actorId,
+			},
+		});
+
+		if (isFollowing) {
+			await this.userFollowingService.unfollow(requestUser, targetChannel.actor);
+			return;
+		}
+
+		// cheripia: フォローリクエストが保留中のチャンネルに対して unfollow が呼ばれたら、
+		// そのリクエストを取り消す (リモートチャンネルなら Undo Follow が配送される)。
+		if (await this.hasPendingFollowRequestFromYou(requestUser, targetChannel)) {
+			try {
+				await this.userFollowingService.cancelFollowRequest(targetChannel.actor, requestUser);
+			} catch (err) {
+				// 取り消し処理の直前に承認された場合は、リクエストが存在しないため
+				// 素直にフォロー解除へフォールバックする
+				if (err instanceof IdentifiableError && err.id === '17447091-ce07-46dd-b331-c1fd4f15b1e7') {
+					await this.userFollowingService.unfollow(requestUser, targetChannel.actor);
+					return;
+				}
+				throw err;
+			}
+			return;
+		}
+
+		// フォロー中でもリクエストでもない場合は従来どおり何もしない
+	}
+
+	@bindThis
+	public async hasPendingFollowRequestFromYou(
+		requestUser: MiUser,
+		targetChannel: MiChannel,
+	): Promise<boolean> {
+		if (targetChannel.actorId == null) {
+			return false;
+		}
+		return await this.followRequestsRepository.exists({
+			where: {
+				followerId: requestUser.id,
+				followeeId: targetChannel.actorId,
+			},
+		});
 	}
 
 	@bindThis

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { In } from 'typeorm';
 import { ChannelEntityService } from '@/core/entities/ChannelEntityService.js';
-import type { ChannelFavoritesRepository, ChannelMutingRepository, FollowingsRepository, ChannelsRepository, DriveFilesRepository, MiChannel, MiNote, NotesRepository, UserProfilesRepository, UsersRepository } from '@/models/_.js';
+import type { ChannelFavoritesRepository, ChannelMutingRepository, FollowingsRepository, FollowRequestsRepository, ChannelsRepository, DriveFilesRepository, MiChannel, MiNote, NotesRepository, UserProfilesRepository, UsersRepository } from '@/models/_.js';
 import type { DriveFileEntityService } from '@/core/entities/DriveFileEntityService.js';
 import type { NoteEntityService } from '@/core/entities/NoteEntityService.js';
 import type { IdService } from '@/core/IdService.js';
@@ -42,7 +42,7 @@ describe('ChannelEntityService pinned notes', () => {
 		ids.parse.mockReturnValue({ date: new Date(0) });
 
 		service = new ChannelEntityService(
-			channels, mock<FollowingsRepository>(), mock<ChannelFavoritesRepository>(),
+			channels, mock<FollowingsRepository>(), mock<FollowRequestsRepository>(), mock<ChannelFavoritesRepository>(),
 			mock<ChannelMutingRepository>(), notes, driveFiles, mock<UserProfilesRepository>(),
 			users, noteEntities, mock<DriveFileEntityService>(), ids, mock<DriveService>(),
 		);

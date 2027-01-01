@@ -332,7 +332,9 @@ export class UserFollowingService implements OnModuleInit {
 			this.usersRepository.findOneByOrFail({ id: follower.id }),
 		]);
 
-		//followeeがチャンネルでfollowerがユーザー
+		// cheripia: followeeがチャンネルアカウントでfollowerがローカルユーザーなら
+		// チャンネルのフォロー状況キャッシュを更新する。
+		// フォローリクエストの承認 (acceptFollowRequest) もここを通るため、ここで発行する。
 		if (this.userEntityService.isLocalUser(follower)) {
 			await this.publishFollowChannel(follower.id, followeeUser.channelId);
 		}
@@ -824,7 +826,8 @@ export class UserFollowingService implements OnModuleInit {
 		this.decrementFollowing(following.follower, following.followee);
 
 		if (this.userEntityService.isLocalUser(following.follower)) {
-			//followeeがチャンネルでfollowerがユーザー
+			// cheripia: リモートチャンネルからのRejectなど、followingsから直接レコードが消える経路でも
+			// チャンネルのフォロー状況キャッシュを更新する
 			await this.publishUnfollowChannel(following.follower.id, following.followee.channelId);
 		}
 	}

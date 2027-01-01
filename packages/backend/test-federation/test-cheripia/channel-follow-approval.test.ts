@@ -80,7 +80,8 @@ describe('Channel follow approval', () => {
 			strictEqual(relation.isFollowing, false, '承認前はフォロー成立しない');
 			strictEqual(relation.hasPendingFollowRequestFromYou, true, 'フォロワー側に承認待ちがある');
 			const ch = await bob.client.request('channels/show', { channelId: lockedChInB.id });
-			strictEqual(ch.isFollowing ?? false, false, '承認前はチャンネルもフォローされていない');
+			strictEqual(ch.isFollowing, true, '承認待ちでもチャンネルはフォロー中として扱われる');
+			strictEqual(ch.hasPendingFollowRequestFromYou, true, '承認待ちであることが分かる');
 
 			// Follow activity が A に届く
 			await vi.waitFor(async () => {
@@ -89,6 +90,10 @@ describe('Channel follow approval', () => {
 		});
 
 		test('承認すると Accept が配送されリモートでフォローが成立する', async () => {
+			await vi.waitFor(async () => {
+				assert((await listRequestFollowerIds(alice, lockedCh.id)).includes(bobInA.id), '承認前にフォローリクエストが届いている');
+			}, WAIT_FOR_FEDERATION);
+
 			await alice.client.request('channels/followers/accept', { channelId: lockedCh.id, userId: bobInA.id });
 
 			await vi.waitFor(async () => {
@@ -99,6 +104,7 @@ describe('Channel follow approval', () => {
 
 			const ch = await bob.client.request('channels/show', { channelId: lockedChInB.id });
 			strictEqual(ch.isFollowing, true, 'チャンネル側でもフォロー済みになる');
+			strictEqual(ch.hasPendingFollowRequestFromYou, false, '承認待ち状態が解消される');
 			strictEqual((await listRequestFollowerIds(alice, lockedCh.id)).includes(bobInA.id), false, 'A側の承認待ちから消える');
 		});
 

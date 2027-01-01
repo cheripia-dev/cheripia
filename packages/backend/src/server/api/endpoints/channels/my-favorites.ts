@@ -50,7 +50,13 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			const favorites = await query
 				.getMany();
 
-			return await Promise.all(favorites.map(x => this.channelEntityService.pack(x.channel!, me)));
+			const channels = favorites.map(x => x.channel!);
+			const packed = await this.channelEntityService.packMany(channels, me);
+
+			// packManyはIDの昇順で並び替えるため、取得時の並び順に戻す
+			const order = new Map(channels.map((it, i) => [it.id, i]));
+
+			return packed.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
 		});
 	}
 }
